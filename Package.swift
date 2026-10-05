@@ -13,12 +13,12 @@ let pdkKitDependency: Package.Dependency = .package(
 
 let toolQualificationDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/ToolQualification.git",
-    exact: "26.812.0"
+    revision: "01742440a723dd7fc2a426242dc26d4b1c97ac5f"
 )
 
 let designFlowKernelDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignFlowKernel.git",
-    exact: "26.812.0"
+    revision: "57086b4c6c5b1bb892ab87aa992b0721211f0028"
 )
 
 let designDatabaseDependency: Package.Dependency = .package(
@@ -28,7 +28,7 @@ let designDatabaseDependency: Package.Dependency = .package(
 
 let physicalDesignEngineDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "662ef50e95211409c5ac1ab6e3fe57c7380a7db0"
+    revision: "ec21eb0ffa901073f6e70cbff8699c6122a45c78"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
