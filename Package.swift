@@ -23,12 +23,12 @@ let designFlowKernelDependency: Package.Dependency = .package(
 
 let designDatabaseDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignDatabase.git",
-    exact: "26.812.1"
+    revision: "78f1c2e28e804e7c750014827e9f18c88c2272e3"
 )
 
 let physicalDesignEngineDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "ade0edfd8406aa9e90fa5d15b33ad811f50c16b9"
+    revision: "5ccef3d29093807362ceb8d77bfd8bb1f736558c"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
