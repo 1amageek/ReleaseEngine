@@ -18,7 +18,7 @@ let toolQualificationDependency: Package.Dependency = .package(
 
 let designFlowKernelDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignFlowKernel.git",
-    revision: "57086b4c6c5b1bb892ab87aa992b0721211f0028"
+    revision: "8a1ea1883454e4c3ea8c5f59ebca57db0a1f8369"
 )
 
 let designDatabaseDependency: Package.Dependency = .package(
@@ -28,7 +28,7 @@ let designDatabaseDependency: Package.Dependency = .package(
 
 let physicalDesignEngineDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "ec21eb0ffa901073f6e70cbff8699c6122a45c78"
+    revision: "ade0edfd8406aa9e90fa5d15b33ad811f50c16b9"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
