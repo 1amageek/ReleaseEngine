@@ -28,7 +28,7 @@ let designDatabaseDependency: Package.Dependency = .package(
 
 let physicalDesignEngineDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "a84e427105ef892c287bcb307afb40d077ace3d3"
+    revision: "ed1640da60c8bc9179477de35787a24fca3e75f7"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
