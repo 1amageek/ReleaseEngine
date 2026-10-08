@@ -455,19 +455,23 @@ struct TapeoutBehaviorTests {
         )
     }
 
-    @Test("tapeout rejects a PDK digest that does not identify its manifest")
+    @Test("tapeout rejects a PDK manifest that differs from its exact availability binding")
     func rejectsPDKManifestMismatch() async throws {
         let fixture = try TapeoutFixture()
         defer { fixture.remove() }
         var request = fixture.request
-        request.pdk.digest = String(repeating: "f", count: 64)
+        let original = request.pdk
+        let replacement = try ArtifactReference(digest: ContentDigest(algorithm: .sha256, hexadecimalValue: String(repeating: "f", count: 64)),
+            byteCount: original.manifest.byteCount, descriptor: original.manifest.descriptor)
+        request.pdk = try PDKReference(manifest: replacement, manifestLocator: original.manifestLocator,
+            processID: original.processID, version: original.version)
 
         let result = try await DefaultTapeoutPackaging(
             artifactPersister: fixture.store
         ).execute(request)
 
         #expect(result.status == .blocked)
-        #expect(result.diagnostics.contains { $0.code.rawValue == "PDK_REFERENCE_INVALID" })
+        #expect(result.diagnostics.contains { $0.code.rawValue == "PDK_MANIFEST_BINDING_MISMATCH" })
     }
 
     @Test("tapeout evidence inventory must match the canonical signoff bundle")
@@ -667,7 +671,7 @@ private struct TapeoutFixture {
             topCell: "TOP",
             layoutDigest: layout.reference.digest.hexadecimalValue
         )
-        let pdk = PDKReference(
+        let pdk = try PDKReference(
             manifest: pdkManifest.reference,
             manifestLocator: ArtifactLocator(
                 location: try ArtifactLocation(
@@ -678,8 +682,7 @@ private struct TapeoutFixture {
                 format: pdkManifest.reference.descriptor.format
             ),
             processID: "process",
-            version: "1",
-            digest: pdkDigest
+            version: "1"
         )
         let requirements = TapeoutReleaseRequirements(
             expectedTopCell: "TOP",

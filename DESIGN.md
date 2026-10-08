@@ -42,3 +42,16 @@ ReleaseEngine turns immutable domain evidence into three distinct outputs: a sig
 - Persisted `ReleaseAuthorizationResult` values are accepted only after schema, status/payload, human approval, artifact projection, provenance, diagnostics, and evidence-manifest consistency are revalidated during decoding.
 - Qualified XOR configuration requires exactly one non-conflicting binding for every artifact named by its production qualification. Those bindings remain attached to `LayoutXORResult` through handoff read-back.
 - The default encoder only copies an already-standard GDSII or OASIS stream. Any format conversion requires a separately qualified `LayoutStreamEncoding` implementation.
+
+## Exact PDK Identity Dependency Adoption
+
+[Package.swift](Package.swift) owns the exact revisions consumed by this package.
+This adoption consumes the updated PDKCore product directly or transitively.
+[Checked PDK identity values](../PDKKit/Sources/PDKCore/Identity/DESIGN.md)
+and their immutable schema-2 representation remain owned by the lower contract.
+Manifest discovery/exact loading remains owned by
+[PDKDiscovery](../PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md).
+Transitive revisions must agree with the composing Xcircuite graph without overrides.
+This dependency change preserves this package's domain implementation; lower
+behavioral evidence and host identity/provenance tests establish the consumed
+contract, not process qualification or unexecuted domain test coverage.
