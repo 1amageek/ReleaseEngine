@@ -128,6 +128,38 @@ struct SignoffBehaviorTests {
         #expect(result.diagnostics.contains { $0.code.rawValue == "SIGNOFF_INPUT_BINDING_MISSING" })
     }
 
+    @Test("signoff retains original qualification inputs and rejects missing or altered originals",
+        arguments: ["missing", "altered"])
+    func refusesInvalidOriginalQualificationInput(_ failure: String) async throws {
+        let fixture = try await SignoffFixture()
+        defer { removeReleaseFixture(fixture.root) }
+        let qualification = try #require(fixture.records.first?.processQualification)
+        let corpus = try ToolCorpusQualificationResult.decodeCanonical(
+            from: Data(contentsOf: fixture.root.appending(path: "qualification/corpus.json")))
+        let original = try #require(corpus.cases.first?.originalExecutionArtifact)
+        #expect(qualification.outputArtifacts.contains(original))
+        #expect(fixture.boundInputs(for: fixture.records).contains(original))
+        #expect(qualification.qualifiedModelIDs.isEmpty)
+        let result: SignoffResult
+        if failure == "missing" {
+            result = try await fixture.evaluate(inputs: fixture.boundInputs(for: fixture.records).filter { $0 != original })
+        } else {
+            let url = fixture.root.appending(path: try fixture.relativePath(for: original).stringValue)
+            var bytes = try Data(contentsOf: url)
+            bytes[0] ^= 1
+            #expect(UInt64(bytes.count) == original.byteCount)
+            try bytes.write(to: url, options: .atomic)
+            result = try await fixture.evaluate()
+        }
+        #expect(result.status == .blocked)
+        #expect(result.payload.passed == false)
+        #expect(result.payload.bundle == nil)
+        #expect(Set(result.artifacts) == Set(fixture.records.map(\.artifact)))
+        #expect(result.diagnostics.contains {
+            $0.code.rawValue == (failure == "missing" ? "SIGNOFF_INPUT_BINDING_MISSING" : "QUALIFICATION_ARTIFACT_INTEGRITY_FAILED")
+        })
+    }
+
     @Test("a generated signoff bundle target is immutable")
     func generatedBundleIsImmutable() async throws {
         let fixture = try await SignoffFixture()
@@ -583,11 +615,30 @@ private struct SignoffFixture {
             root: root,
             bindings: &generatedBindings
         )
+        let primaryOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "signoff-corpus",
+            executionID: "signoff-primary", producer: operationalToolProducer, executableArtifact: tool,
+            inputArtifacts: [designArtifact, pdkArtifact], phaseIDs: ["signoff"],
+            metricPhaseIDs: ["failure-count": ["signoff"]], modelReceiptArtifacts: [],
+            observedMetrics: ["failure-count": 0]).canonicalData(),
+            path: "qualification/primary-original.json", kind: .evidence, role: .output,
+            root: root, bindings: &generatedBindings)
+        let oracleProducer = try ProducerIdentity(kind: .tool, identifier: "signoff-oracle", version: "2.0.0")
+        let oracleOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "signoff-corpus",
+            executionID: "signoff-oracle", producer: oracleProducer, executableArtifact: oracle,
+            inputArtifacts: [designArtifact, pdkArtifact], phaseIDs: ["signoff"],
+            metricPhaseIDs: ["failure-count": ["signoff"]], modelReceiptArtifacts: [],
+            observedMetrics: ["failure-count": 0]).canonicalData(),
+            path: "qualification/oracle-original.json", kind: .evidence, role: .output,
+            root: root, bindings: &generatedBindings)
         let caseOutcome = ToolQualificationCaseOutcome(
             caseID: "signoff-corpus",
+            originalExecutionArtifact: primaryOriginal,
             coverageTags: ["all-release-axes"],
             comparisons: [ToolQualificationMetricComparison(metricID: "failure-count", observed: 0, expected: 0)]
         )
+        let oracleOutcome = ToolQualificationCaseOutcome(caseID: caseOutcome.caseID,
+            originalExecutionArtifact: oracleOriginal,
+            coverageTags: caseOutcome.coverageTags, comparisons: caseOutcome.comparisons)
         let corpusResult = ToolCorpusQualificationResult(
             resultID: "corpus-result",
             qualificationID: "signoff-production",
@@ -595,7 +646,7 @@ private struct SignoffFixture {
             scope: scope,
             issuer: issuer,
             inputArtifacts: [designArtifact, pdkArtifact],
-            outputArtifacts: reports,
+            outputArtifacts: reports + [primaryOriginal],
             cases: [caseOutcome],
             checkedAt: evaluatedAt
         )
@@ -615,12 +666,12 @@ private struct SignoffFixture {
             scope: scope,
             issuer: issuer,
             inputArtifacts: [designArtifact, pdkArtifact],
-            primaryOutputArtifacts: reports,
-            oracleOutputArtifacts: [oracleOutput],
+            primaryOutputArtifacts: reports + [primaryOriginal],
+            oracleOutputArtifacts: [oracleOutput, oracleOriginal],
             cases: [ToolOracleCaseComparison(
                 caseID: "signoff-corpus",
                 primary: caseOutcome,
-                oracle: caseOutcome,
+                oracle: oracleOutcome,
                 agreementComparisons: [ToolOracleMetricComparison(
                     metricID: "failure-count",
                     primaryObserved: 0,
@@ -670,7 +721,7 @@ private struct SignoffFixture {
             oracleResultArtifacts: [oracleResultArtifact],
             healthResultArtifacts: [healthArtifact],
             inputArtifacts: [designArtifact, pdkArtifact],
-            outputArtifacts: reports + [oracleOutput],
+            outputArtifacts: reports + [oracleOutput, primaryOriginal, oracleOriginal],
             qualifiedAt: evaluatedAt.addingTimeInterval(-10),
             expiresAt: evaluatedAt.addingTimeInterval(10)
         )

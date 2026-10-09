@@ -1,8 +1,37 @@
 # ReleaseEngine Design
 
-## Responsibility
+## Purpose and Scope
+
+This is the SwiftPM package authority. Parent: [LSI](../DESIGN.md).
+Its native targets are ReleaseCore, SignoffEngine, TapeoutEngine, ReleaseEngine
+and ReleaseEngineCLI. This change concerns retained qualification admission
+through these existing targets, not new domain execution or model interpretation.
+
+## Responsibilities and Boundaries
 
 ReleaseEngine turns immutable domain evidence into three distinct outputs: a signoff bundle, a tapeout handoff manifest, and a final authorization decision. It does not execute DRC/LVS/PEX/STA analyses and does not decide whether a tool is qualified.
+
+## Related Designs
+
+| Design | Relationship | Contract Used | Summary | Cautions |
+|---|---|---|---|---|
+| [LSI](../DESIGN.md) | parent | Immutable evidence and release boundary | System composition | A supported kernel is not process qualification |
+| [ToolQualification](../ToolQualification/DESIGN.md) | depends on | Independent reconstruction of retained qualification | Qualification authority | Preserve every input and output reference needed by reconstruction |
+| [DesignFlowKernel](../DesignFlowKernel/DESIGN.md) | depends on | Human approval and retained review evidence | Approval authority | Approval does not replace missing qualification |
+| [Xcircuite](../Xcircuite/Sources/Xcircuite/DESIGN.md) | used by | Exact artifact availability and run-ledger binding | Local runtime composition | Content identity remains independent of availability |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Domain[Immutable domain evidence] --> Signoff[SignoffEngine validation]
+  Qualification[ToolQualification reconstruction] --> Signoff
+  Signoff --> Bundle[Canonical signoff bundle]
+  Bundle --> Authorize[ReleaseEngine authorization]
+  Approval[DesignFlowKernel human review] --> Authorize
+  Inventory[ReleaseCore exact inventory] --> Authorize
+  Authorize --> Tapeout[TapeoutEngine handoff]
+```
 
 ## Trust ownership
 
@@ -16,7 +45,20 @@ ReleaseEngine turns immutable domain evidence into three distinct outputs: a sig
 
 `DefaultReleaseAuthorizer` recomputes every supplied ToolQualification decision through a digest-verifying artifact reader. A status value without its descriptor, requirement, health input, and retained raw results is insufficient. Human approval is accepted only when the canonical run ledger uniquely retains the approved human `FlowApprovalRecord`, its successful human review action, its approval artifact, and the immutable reviewed stage-result snapshot containing the exact signoff bundle artifact.
 
-## Artifact invariants
+### Required case-bound qualification admission
+
+[ToolQualification](../ToolQualification/DESIGN.md) owns exact original-case
+joins, derived executed-model claims and criterion applicability. The release
+inventory must retain all input and output references needed to rebuild those
+claims, including model receipts and criterion references, before authorization.
+An outer qualified status, requested model list or human approval does not supply
+missing case evidence. Record reconstruction rejects obsolete/incomplete schemas
+and inconsistent nested references. ReleaseEngine does not implement model
+physics or choose physical tolerances. Model-free consumer fixtures retain schema-2 original executions and completed
+metric phase bindings with no device-model claims. Actual model-backed records
+remain subject to the executor receipt and composed graph verification contracts.
+
+## Contracts and Invariants
 
 - Signoff and handoff JSON must be canonical byte-for-byte.
 - Signoff generates its bundle from validated typed evidence; callers provide only an immutable `ReleaseArtifactDestination`, never precomputed bundle bytes.
@@ -42,6 +84,30 @@ ReleaseEngine turns immutable domain evidence into three distinct outputs: a sig
 - Persisted `ReleaseAuthorizationResult` values are accepted only after schema, status/payload, human approval, artifact projection, provenance, diagnostics, and evidence-manifest consistency are revalidated during decoding.
 - Qualified XOR configuration requires exactly one non-conflicting binding for every artifact named by its production qualification. Those bindings remain attached to `LayoutXORResult` through handoff read-back.
 - The default encoder only copies an already-standard GDSII or OASIS stream. Any format conversion requires a separately qualified `LayoutStreamEncoding` implementation.
+
+## Verification and Change Impact
+
+The case-bound migration must be verified on the direct retained-record paths,
+not from compilation or an outer qualified flag. Existing
+[SignoffBehaviorTests](Tests/ReleaseEngineTests/SignoffBehaviorTests.swift) and
+[ReleaseAuthorizationTests](Tests/ReleaseEngineTests/ReleaseAuthorizationTests.swift)
+own valid retained evidence and authorization/refusal behavior. Their migrated
+fixtures must contain original primary/oracle outputs and every required model
+receipt. A missing or altered nested artifact must prevent authorization.
+
+`ReleaseExactContentInventory` derives content from qualification identity,
+evidence, input and output inventories. `DefaultSignoffEvaluator` requires these
+references in request inputs; `DefaultSignoffEvidenceValidator` verifies their
+bytes; `DefaultReleaseAuthorizer` recomputes trust from retained evidence.
+ToolQualification owns proving that these inventories include every nested
+case/model reference. ReleaseEngine consumes that guarantee and never recreates
+model coverage from requested IDs.
+
+Changes to the qualification schema require migration of these fixtures and the
+Xcircuite signoff assembler, qualification flow executor and retained bindings.
+Only the composed behavioral proof closes release admission; domain physics and
+physical acceptance criteria remain separately unproven until their owners
+provide the applicable evidence.
 
 ## Exact PDK Identity Dependency Adoption
 

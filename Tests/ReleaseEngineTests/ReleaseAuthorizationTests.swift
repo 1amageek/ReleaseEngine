@@ -34,6 +34,52 @@ struct ReleaseAuthorizationTests {
         #expect(Set(result.evidence.provenance.inputs).isSuperset(
             of: Set(fixture.qualificationRequest.inputs)
         ))
+        let corpus = try ToolCorpusQualificationResult.decodeCanonical(
+            from: Data(contentsOf: fixture.root.appending(path: "qualification/corpus.json")))
+        let oracle = try ToolOracleQualificationResult.decodeCanonical(
+            from: Data(contentsOf: fixture.root.appending(path: "qualification/oracle.json")))
+        let primary = try #require(corpus.cases.first?.originalExecutionArtifact)
+        let comparison = try #require(oracle.cases.first)
+        let execution = try ToolQualificationCaseExecution.decodeCanonical(
+            from: Data(contentsOf: fixture.root.appending(path: "qualification/primary-original.json")))
+        #expect(execution.phaseIDs == ["release"])
+        #expect(execution.metricPhaseIDs == ["failure-count": ["release"]])
+        #expect(execution.modelReceiptArtifacts.isEmpty)
+        #expect(primary == comparison.primary.originalExecutionArtifact)
+        #expect(primary != comparison.oracle.originalExecutionArtifact)
+        let originals = Set([primary, comparison.oracle.originalExecutionArtifact])
+        #expect(originals.isSubset(of: Set(result.evidence.provenance.inputs)))
+        #expect(Set(originals.map(\.id)).isSubset(of: Set(fixture.exactReleaseBundle.contentIdentities)))
+        #expect(fixture.qualificationRequest.descriptor.trustProfile.processQualification?.qualifiedModelIDs.isEmpty == true)
+    }
+
+    @Test("human approval cannot replace missing or altered qualification originals and exact source inputs",
+        arguments: ["primary-original", "oracle-original", "input"], ["missing", "altered"])
+    func rejectsInvalidRetainedQualificationArtifact(_ name: String, _ failure: String) async throws {
+        let fixture = try await Fixture()
+        defer { removeFixture(fixture.root) }
+        let base = fixture.request()
+        let original = try #require(base.artifactBindings.first { binding in
+            guard case .local(_, _, let path) = binding.availability else { return false }
+            return path.stringValue == "qualification/\(name).json"
+        })
+        var bindings = base.artifactBindings
+        if failure == "missing" {
+            bindings.removeAll { $0.reference == original.reference }
+        } else {
+            let url = fixture.root.appending(path: "qualification/\(name).json")
+            var bytes = try Data(contentsOf: url)
+            bytes[0] ^= 1
+            #expect(UInt64(bytes.count) == original.reference.byteCount)
+            try bytes.write(to: url, options: .atomic)
+        }
+        let request = fixture.replacing(base, artifactBindings: bindings)
+        #expect(request.approval.reviewerKind == .human)
+        #expect(request.approval.verdict == .approved)
+        let result = try await fixture.authorizer().execute(request)
+        #expect(result.status == .blocked)
+        #expect(result.artifacts.isEmpty)
+        #expect(result.diagnostics.contains { $0.code.rawValue == "RELEASE_QUALIFICATION_RECORD_READ_FAILED" })
     }
 
     @Test("release approval identities must equal the builder-owned inventory")
@@ -855,7 +901,8 @@ private struct Fixture {
         additionalContentIdentities: [ArtifactID]? = nil,
         decisions: [ToolTrustDecision]? = nil,
         qualificationRequests: [ToolQualificationRequest]? = nil,
-        requiredToolIDs: [String]? = nil
+        requiredToolIDs: [String]? = nil,
+        artifactBindings: [ReleaseArtifactBinding]? = nil
     ) -> ReleaseAuthorizationRequest {
         ReleaseAuthorizationRequest(
             runID: request.runID,
@@ -865,7 +912,7 @@ private struct Fixture {
             approval: request.approval,
             approvalArtifacts: request.approvalArtifacts,
             qualificationRecordArtifacts: request.qualificationRecordArtifacts,
-            artifactBindings: request.artifactBindings,
+            artifactBindings: artifactBindings ?? request.artifactBindings,
             additionalContentIdentities: additionalContentIdentities
                 ?? request.additionalContentIdentities,
             toolTrustDecisions: decisions ?? request.toolTrustDecisions,
@@ -1051,8 +1098,21 @@ struct ProductionTrustFixture {
             )
         )
         pdkDigest = pdk.digest.hexadecimalValue
+        let primaryOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "release-case",
+            executionID: "release-primary", producer: toolProducer, executableArtifact: tool,
+            inputArtifacts: [input, pdk], phaseIDs: ["release"], metricPhaseIDs: ["failure-count": ["release"]],
+            modelReceiptArtifacts: [], observedMetrics: ["failure-count": 0]).canonicalData(),
+            path: "qualification/primary-original.json", kind: .evidence, role: .output,
+            root: root, bindings: &generatedBindings)
+        let oracleOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "release-case",
+            executionID: "release-oracle", producer: oracleProducer, executableArtifact: oracle,
+            inputArtifacts: [input, pdk], phaseIDs: ["release"], metricPhaseIDs: ["failure-count": ["release"]],
+            modelReceiptArtifacts: [], observedMetrics: ["failure-count": 0]).canonicalData(),
+            path: "qualification/oracle-original.json", kind: .evidence, role: .output,
+            root: root, bindings: &generatedBindings)
         let outcome = ToolQualificationCaseOutcome(
             caseID: "release-case",
+            originalExecutionArtifact: primaryOriginal,
             coverageTags: ["release"],
             comparisons: [
                 ToolQualificationMetricComparison(
@@ -1062,6 +1122,8 @@ struct ProductionTrustFixture {
                 )
             ]
         )
+        let oracleOutcome = ToolQualificationCaseOutcome(caseID: outcome.caseID,
+            originalExecutionArtifact: oracleOriginal, coverageTags: outcome.coverageTags, comparisons: outcome.comparisons)
         let corpus = ToolCorpusQualificationResult(
             resultID: "release-corpus",
             qualificationID: "release-production",
@@ -1069,7 +1131,7 @@ struct ProductionTrustFixture {
             scope: scope,
             issuer: issuer,
             inputArtifacts: [input, pdk],
-            outputArtifacts: [output],
+            outputArtifacts: [output, primaryOriginal],
             cases: [outcome],
             checkedAt: evaluatedAt
         )
@@ -1085,13 +1147,13 @@ struct ProductionTrustFixture {
             scope: scope,
             issuer: issuer,
             inputArtifacts: [input, pdk],
-            primaryOutputArtifacts: [output],
-            oracleOutputArtifacts: [oracleOutput],
+            primaryOutputArtifacts: [output, primaryOriginal],
+            oracleOutputArtifacts: [oracleOutput, oracleOriginal],
             cases: [
                 ToolOracleCaseComparison(
                     caseID: outcome.caseID,
                     primary: outcome,
-                    oracle: outcome,
+                    oracle: oracleOutcome,
                     agreementComparisons: [
                         ToolOracleMetricComparison(
                             metricID: "failure-count",
@@ -1141,7 +1203,7 @@ struct ProductionTrustFixture {
                 oracleResultArtifacts: [oracleArtifact],
                 healthResultArtifacts: [healthArtifact],
                 inputArtifacts: [input, pdk],
-                outputArtifacts: [output, oracleOutput],
+                outputArtifacts: [output, oracleOutput, primaryOriginal, oracleOriginal],
                 qualifiedAt: evaluatedAt.addingTimeInterval(-10),
                 expiresAt: evaluatedAt.addingTimeInterval(10)
             ),
