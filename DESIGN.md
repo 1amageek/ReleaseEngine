@@ -87,6 +87,13 @@ remain subject to the executor receipt and composed graph verification contracts
 
 ## Verification and Change Impact
 
+The [CI workflow](.github/workflows/release-engine.yml) consumes the
+[CoreSpice host deployment contract](../CoreSpice/DESIGN.md#responsibilities-and-boundaries)
+for its runner and compiler selection. Setup verifies the host OS and architecture,
+the official installer signature, and the selected release compiler before the
+existing verification steps. Configuration alone is not executed CI or process
+qualification evidence.
+
 The case-bound migration must be verified on the direct retained-record paths,
 not from compilation or an outer qualified flag. Existing
 [SignoffBehaviorTests](Tests/ReleaseEngineTests/SignoffBehaviorTests.swift) and

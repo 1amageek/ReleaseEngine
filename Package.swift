@@ -1,4 +1,4 @@
-// swift-tools-version: 6.3
+// swift-tools-version: 6.4
 import PackageDescription
 
 let circuiteFoundationDependency: Package.Dependency = .package(
@@ -7,7 +7,7 @@ let circuiteFoundationDependency: Package.Dependency = .package(
 )
 
 let pdkKitDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PDKKit.git",
-    revision: "c3491863601c16357e40e57dd2f6a7b648535c6a"
+    revision: "58fa393275080e0a88dc8ac9f8a95fc0c054b019"
 )
 
 let toolQualificationDependency: Package.Dependency = .package(
@@ -26,7 +26,7 @@ let designDatabaseDependency: Package.Dependency = .package(
 )
 
 let physicalDesignEngineDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "5af2c8932f2ab0c399f98e8725d68d8e0e06fb76"
+    revision: "f3e293a3e688f49366d208a385ea25b254569570"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
@@ -41,7 +41,7 @@ let signoffToolSupportDependency: Package.Dependency = .package(
 
 let package = Package(
     name: "ReleaseEngine",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS("27.0")],
     products: [
         .library(name: "ReleaseCore", targets: ["ReleaseCore"]),
         .library(name: "SignoffEngine", targets: ["SignoffEngine"]),
