@@ -220,3 +220,12 @@ CLI and public physical-reference roundtrip tests; unchanged broader proofs are
 reused. Release does not call the Physical domain JSON grammar parser. These
 Native consumer checks do not promote test facts into authenticated Host evidence;
 Host owns real reader/snapshot lifetime and successful close before persistence.
+
+The folded Flow/Physical repair preserves Release's read-only consumption of
+attested approval/review evidence and typed physical references. Durable initial
+run admission with created status and no plan belongs to Flow and its persistence
+owner; Release has no flow lifecycle persistence conformance or default. Known
+DRC execution failure remains producing-engine evidence and cannot establish
+qualification. Compatibility is checked by the existing approval, exact-facts
+and tapeout-binding paths, with unchanged synthetic CLI evidence reused within
+its existing scope.
