@@ -208,3 +208,15 @@ snapshot/close-before-persist lifecycle. Existing standalone CLI signoff success
 and refusal are executed with synthetic retained fixtures. The CLI cannot issue
 release authorization without an attested ledger. These proofs issue no genuine
 qualification, human release approval or tapeout publication; those remain Stage IV.
+
+## Final Exact Dependency Floor Adoption
+
+The final exact floor adopts the verified CircuiteFoundation, PDKKit,
+ToolQualification, DesignFlowKernel, DesignDatabase, PhysicalDesignEngine and
+LogicDesign revisions without changing this package's production or test source.
+SignoffToolSupport remains at its already verified exact revision. Compatibility
+uses the existing retained review-byte, single/multi exact-facts refusal, synthetic
+CLI and public physical-reference roundtrip tests; unchanged broader proofs are
+reused. Release does not call the Physical domain JSON grammar parser. These
+Native consumer checks do not promote test facts into authenticated Host evidence;
+Host owns real reader/snapshot lifetime and successful close before persistence.

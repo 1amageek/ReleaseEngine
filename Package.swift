@@ -3,35 +3,35 @@ import PackageDescription
 
 let circuiteFoundationDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/CircuiteFoundation.git",
-    revision: "ae88104c556f5802819713ed741f5b2fffffc2d9"
+    revision: "c952ac5ebe3c21bf0cbd6d6ac239130efd732b3a"
 )
 
 let pdkKitDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PDKKit.git",
-    revision: "d827034e21b581443e52d7f6bb961b023ee26189"
+    revision: "9dc4d40931e7c9f8172fa09353fe2f3abe5c0233"
 )
 
 let toolQualificationDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/ToolQualification.git",
-    revision: "9b0eec37ffd94ec34d705c37bdbf8354d960b971"
+    revision: "4a2f804b9b1fe8a5f8e828c60832a9fd39668810"
 )
 
 let designFlowKernelDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignFlowKernel.git",
-    revision: "29a767713accfe6d16d3af997309d517d7b0e489"
+    revision: "e97aad69ff37f052d2983bdc142263d312fdded4"
 )
 
 let designDatabaseDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignDatabase.git",
-    revision: "a40435415a690ae515e0a65150b1e612fe0a4847"
+    revision: "711d92a028689b983d082ca5030608e6caa81650"
 )
 
 let physicalDesignEngineDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "eaaddf9166bc05745de3ea6ec56b3d86406496f4"
+    revision: "83d4e6737c8fa2da843468224705e971997d42fd"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/LogicDesign.git",
-    revision: "8dac4be0992607caeeaecb4a41e68b6cb47f72bd"
+    revision: "1a19e56b48860e291e6f9ac5d0abbbfd9ee40562"
 )
 
 let signoffToolSupportDependency: Package.Dependency = .package(
