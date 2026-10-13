@@ -54,7 +54,7 @@ claims, including model receipts and criterion references, before authorization.
 An outer qualified status, requested model list or human approval does not supply
 missing case evidence. Record reconstruction rejects obsolete/incomplete schemas
 and inconsistent nested references. ReleaseEngine does not implement model
-physics or choose physical tolerances. Model-free consumer fixtures retain schema-2 original executions and completed
+physics or choose physical tolerances. Model-free consumer fixtures retain schema-3 original executions with independently pinned metric definitions and completed
 metric phase bindings with no device-model claims. Actual model-backed records
 remain subject to the executor receipt and composed graph verification contracts.
 
@@ -132,3 +132,79 @@ contract, not process qualification or unexecuted domain test coverage.
 ## Actual-Cell Host Contract Adoption
 
 The exact dependency closure consumes validated host serialization and checked actual-cell Runtime contracts. Legacy domain state remains under its existing owner; no stored structure or execution status becomes functional proof. The package manifest owns revision identity. Resolution and composing host integration verify dependency adoption; semantic evidence remains owned by the changed lower components.
+
+## Exact Facts and Decision Time
+
+`ReleaseExactBundle` schema 2 and its build request require `rootRevision`.
+`ReleaseAuthorizationRequest` binds the same root. The structural validator is
+not an authority: `DefaultReleaseAuthorizer` requires `ReleaseExactFactsReading`
+and a validated, caller-selected `ReleaseExactObservationPolicy`. No reader or
+observation-age default is supplied. The policy must be finite and positive;
+changing its value requires stale, future, and final-recheck boundary tests.
+
+```mermaid
+sequenceDiagram
+  participant Host as Authenticated Host session
+  participant Release as Release authorizer
+  participant TQ as ToolQualification
+  Host->>Release: Run-owned exact root and retained artifact bindings
+  Release->>Host: readGraph / readRetention
+  Host-->>Release: Actual identity, snapshots and current claims
+  Release->>TQ: Reconstruct retained policy, originals and records
+  Release->>Release: Verify reviewed snapshot and attested ledger
+  Release->>Host: Final graph and retention lookup
+  Release->>Release: Clock-owned freshness and exact comparison
+  Release-->>Host: Authorized or blocked decision
+  Host->>Host: Close snapshots and session before persisting authorization
+```
+
+| Contract | Owner and guarantee |
+|---|---|
+| `ReleaseExactFactsReading.readGraph()` | Host constructs the reader from the run-owned exact root and authenticated session, never from bundle selectors. It returns the existing DesignDatabase semantic graph identity, actual database roles/revisions, retained dependency evidence and observation interval. |
+| `readRetention(for:)` | Host reads the byte-verified retained original intent, historical operation status and authenticated current claim from the exact mounted handle. It performs no new retain operation. |
+| Graph admission | Release recomputes the public canonical graph digest, checks exact root/closure/role projection, and requires every graph artifact node and retained dependency evidence in the content inventory. |
+| Retention admission | Release recomputes original request and applied-outcome digests, requires the historical applied receipt to match exactly, and checks current claim revision, owner scope, claim ID, reason, evidence digest, generation and active state. |
+| Time | The independent Release clock owns evaluation time. Caller `evaluatedAt` is audit input and cannot backdate trust, waiver or qualification admission. Observation intervals must be ordered, nonfuture and within the explicit age budget. Final authoritative lookups repeat comparison after evidence verification. |
+| Lifetime | Host holds GC-fenced exact snapshots for every resolved database through the final lookup. Snapshot leases protect data lifetime, not active claim persistence. Observations are transaction-linearization samples within a bounded window, not an atomic multi-database retention transaction or permanent active promise. Close failure prevents authorization persistence and preserves primary and cleanup diagnostics. |
+
+The bundle builder consumes exact retained `reviewedStageResultData` bytes. It
+checks their digest and byte count against approval evidence, then decodes the
+typed `FlowStageResult` and verifies stage identity and exact signoff membership.
+FlowKernel retains producer bytes, so Release never re-encodes them under a
+different JSON formatting policy. It never substitutes the signoff bytes for that snapshot.
+The existing attested ledger authenticator remains the human approval authority.
+
+Signoff, XOR execution and handoff read-back reconstruct retained qualification
+through ToolQualification's public validator before consuming it. Definitions,
+criteria and policy are independently pinned inputs; original observations and
+phase bindings cannot supply thresholds. Domain equations remain domain-owned.
+Physical schema-7 request/manifest and schema-2 snapshot values are forwarded as
+lower contracts; an unavailable antenna ratio remains nil, and checked native
+rule status does not become production qualification.
+
+## Failure, Concurrency, and Constraints
+
+Facts lookup, canonical digest, artifact read and observation failures block the
+decision. No status flag or caller digest grants authority. Release owns immutable
+Sendable values; platform conditionals only name platform/architecture and never
+change storage or isolation. The supported managed-local host profile remains
+Foundation-based; this change adds no WASM/Embedded target or unsafe state.
+
+Qualified XOR uses SignoffToolSupport's required output cap and cleanup budget.
+Completed failures retain typed cause and raw stdout/stderr. A pending cleanup
+handle is propagated through a typed throwing path with its temporary workspace
+owner; it is never reduced to a serialized success or discarded. Runner-owned
+cancellation/cleanup is joined before the caller scope returns. No additional
+process wrapper or background monitor is introduced.
+
+## Stage III Evidence Boundary
+
+Focused API tests own exact-facts comparison, independent clock/window, final
+claim recheck, real reviewed-snapshot/ledger composition and retained policy
+refusal. Test fact readers establish Release's comparison contract only. Existing
+DesignDatabase current-claim proofs establish the lower query contract; Xcircuite
+Stage III Host verification must execute the real authenticated reader and held
+snapshot/close-before-persist lifecycle. Existing standalone CLI signoff success
+and refusal are executed with synthetic retained fixtures. The CLI cannot issue
+release authorization without an attested ledger. These proofs issue no genuine
+qualification, human release approval or tapeout publication; those remain Stage IV.

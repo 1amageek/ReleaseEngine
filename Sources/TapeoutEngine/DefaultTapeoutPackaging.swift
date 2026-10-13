@@ -1,4 +1,6 @@
 import Foundation
+import DesignFlowKernel
+import ToolQualification
 import PDKCore
 import PhysicalDesignCore
 import ReleaseCore
@@ -190,7 +192,7 @@ public struct DefaultTapeoutPackaging: TapeoutPackaging {
         }
 
         if let streamedArtifact {
-            xorResult = await xorComparator.compare(
+            xorResult = try await xorComparator.compare(
                 source: physicalDesignBinding,
                 streamed: streamedArtifact,
                 pdkDigest: request.pdk.digest,
@@ -585,8 +587,7 @@ public struct DefaultTapeoutPackaging: TapeoutPackaging {
                   authorization.approval.stageID == "release.authorization",
                   authorization.approval.verdict == .approved,
                   authorization.approval.reviewerKind == .human,
-                  authorization.approval.evidence.stageResult.reference
-                    == request.signoffBundle.artifact.reference,
+                  authorization.evidence.provenance.inputs.contains(authorization.approval.evidence.stageResult.reference),
                   authorizationProducer.kind == .engine,
                   authorizationProducer.identifier == "native.release.authorization",
                   authorization.evidence.provenance.inputs.contains(
@@ -609,6 +610,17 @@ public struct DefaultTapeoutPackaging: TapeoutPackaging {
                 availability: authorization.approval.evidence.plan.availability
             )
             _ = try await artifactPersister.load(planBinding, relativeTo: projectRoot)
+            let snapshotBinding = try ReleaseArtifactBinding(
+                logicalID: authorization.approval.evidence.stageResult.logicalID,
+                reference: authorization.approval.evidence.stageResult.reference,
+                availability: authorization.approval.evidence.stageResult.availability)
+            let snapshot = try JSONDecoder().decode(FlowStageResult.self,
+                from: await artifactPersister.load(snapshotBinding, relativeTo: projectRoot))
+            guard snapshot.stageID == authorization.approval.stageID,
+                  snapshot.artifacts.contains(where: { $0.reference == request.signoffBundle.artifact.reference }) else {
+                throw ReleaseAuthorizationResultValidationError.authorizedApprovalInvalid
+            }
+
         } catch {
             add(
                 "RELEASE_AUTHORIZATION_DECODE_FAILED",
@@ -687,6 +699,15 @@ public struct DefaultTapeoutPackaging: TapeoutPackaging {
         if Set(retainedBindings.map(\.reference)) != Set(retainedReferences) {
             add("LAYOUT_XOR_BINDING_INCOMPLETE", "Every retained XOR and qualification artifact requires exact availability.", request.runID, true)
             return
+        }
+        if let qualification = xorResult.processQualification {
+            do {
+                try await ToolProcessQualificationEvidenceValidator().validate(qualification,
+                    reading: RetainedReleaseQualificationArtifactReader(bindings: retainedBindings,
+                        reader: artifactPersister, projectRoot: projectRoot), at: now())
+            } catch {
+                add("LAYOUT_XOR_QUALIFICATION_RECONSTRUCTION_FAILED", String(describing: error), request.runID, true)
+            }
         }
         for binding in retainedBindings {
             do {

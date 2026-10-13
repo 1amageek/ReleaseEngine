@@ -21,7 +21,9 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
         self.configuration = configuration
         self.artifactPersister = artifactPersister
         self.digester = SHA256ContentDigester()
-        self.processRunner = TimedProcessRunner(timeoutSeconds: configuration.timeoutSeconds)
+        self.processRunner = TimedProcessRunner(timeoutSeconds: configuration.timeoutSeconds,
+            maximumOutputByteCount: configuration.maximumOutputByteCount,
+            cleanupTimeoutSeconds: configuration.cleanupTimeoutSeconds)
         self.now = now
     }
 
@@ -43,7 +45,7 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
         streamed: ReleaseArtifactBinding,
         pdkDigest: String,
         projectRoot: URL?
-    ) async -> LayoutXORResult {
+    ) async throws -> LayoutXORResult {
         let startedAt = now()
         let qualification = configuration.qualification
         let sourceReference = source.reference
@@ -102,6 +104,16 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
                 streamedDigest: streamedDigest,
                 message: "The qualified geometric XOR scope does not match the requested PDK digest."
             )
+        }
+
+        do {
+            try await ToolProcessQualificationEvidenceValidator().validate(qualification,
+                reading: RetainedReleaseQualificationArtifactReader(bindings: configuration.qualificationBindings,
+                    reader: artifactPersister, projectRoot: projectRoot), at: startedAt)
+        } catch {
+            return result(status: .blocked, executionStatus: .unqualified,
+                sourceDigest: sourceDigest, streamedDigest: streamedDigest,
+                message: "Retained XOR qualification failed independent reconstruction: \(String(describing: error))")
         }
 
         let executableArtifact = qualification.identityArtifacts.toolExecutable
@@ -199,33 +211,34 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
 
         let processResult: TimedProcessResult
         do {
-            processResult = try await processRunner.run(process: process, cancellationCheck: {
-                Task.isCancelled
-            })
+            processResult = try await processRunner.run(process: process, control: nil)
         } catch let error as TimedProcessError {
-            return cleanupFailureOrResult(
-                temporaryDirectory: workspace.directoryURL,
-                fallback: processFailureResult(
-                    error,
-                    sourceDigest: sourceDigest,
-                    streamedDigest: streamedDigest
-                ),
-                sourceDigest: sourceDigest,
-                streamedDigest: streamedDigest
-            )
+            // A pending child/group owns the workspace until the caller closes it.
+            if case .executionFailed(let failure) = error, failure.cleanupHandle != nil {
+                throw GeometricXORProcessError(processError: error,
+                    retainedWorkspace: workspace.directoryURL, workspaceCleanupIssue: nil)
+            }
+            do {
+                try workspace.remove()
+            } catch let cleanupError {
+                throw GeometricXORProcessError(processError: error,
+                    retainedWorkspace: workspace.directoryURL,
+                    workspaceCleanupIssue: String(describing: cleanupError))
+            }
+            throw GeometricXORProcessError(processError: error,
+                retainedWorkspace: nil, workspaceCleanupIssue: nil)
         } catch {
-            return cleanupFailureOrResult(
-                temporaryDirectory: workspace.directoryURL,
-                fallback: result(
-                    status: .blocked,
-                    executionStatus: .launchFailed,
-                    sourceDigest: sourceDigest,
-                    streamedDigest: streamedDigest,
-                    message: "The qualified geometric XOR process could not be executed."
-                ),
-                sourceDigest: sourceDigest,
-                streamedDigest: streamedDigest
-            )
+            let failure = TimedProcessError.launchFailed(executablePath: workspace.executableURL.path,
+                message: String(describing: error))
+            do {
+                try workspace.remove()
+            } catch let cleanupError {
+                throw GeometricXORProcessError(processError: failure,
+                    retainedWorkspace: workspace.directoryURL,
+                    workspaceCleanupIssue: String(describing: cleanupError))
+            }
+            throw GeometricXORProcessError(processError: failure,
+                retainedWorkspace: nil, workspaceCleanupIssue: nil)
         }
 
         guard processResult.exitCode == 0 else {
@@ -237,7 +250,9 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
                     sourceDigest: sourceDigest,
                     streamedDigest: streamedDigest,
                     message: "The qualified geometric XOR process exited unsuccessfully.",
-                    exitCode: processResult.exitCode
+                    exitCode: processResult.exitCode,
+                    standardOutputData: processResult.standardOutputData,
+                    standardErrorData: processResult.standardErrorData
                 ),
                 sourceDigest: sourceDigest,
                 streamedDigest: streamedDigest
@@ -372,31 +387,6 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
         )
     }
 
-    private func processFailureResult(
-        _ error: TimedProcessError,
-        sourceDigest: String,
-        streamedDigest: String
-    ) -> LayoutXORResult {
-        let executionStatus: LayoutXORExecutionStatus
-        switch error {
-        case .timedOut:
-            executionStatus = .timedOut
-        case .cancelled:
-            executionStatus = .cancelled
-        case .launchFailed:
-            executionStatus = .launchFailed
-        case .invalidConfiguration, .cancellationCheckFailed:
-            executionStatus = .launchFailed
-        }
-        return result(
-            status: .blocked,
-            executionStatus: executionStatus,
-            sourceDigest: sourceDigest,
-            streamedDigest: streamedDigest,
-            message: error.localizedDescription
-        )
-    }
-
     private func cleanupFailureOrResult(
         temporaryDirectory: URL,
         fallback: LayoutXORResult,
@@ -412,7 +402,7 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
                 executionStatus: .artifactPersistenceFailed,
                 sourceDigest: sourceDigest,
                 streamedDigest: streamedDigest,
-                message: "The private geometric XOR workspace could not be removed."
+                message: "\(fallback.message) Workspace cleanup failed: \(String(describing: error))"
             )
         }
     }
@@ -423,7 +413,8 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
         sourceDigest: String,
         streamedDigest: String,
         message: String,
-        exitCode: Int32? = nil
+        exitCode: Int32? = nil,
+        standardOutputData: Data? = nil, standardErrorData: Data? = nil
     ) -> LayoutXORResult {
         LayoutXORResult(
             status: status,
@@ -434,7 +425,8 @@ public struct QualifiedGeometricXORExecutor: LayoutXORComparing {
             processQualification: configuration.qualification,
             qualificationBindings: configuration.qualificationBindings,
             executionStatus: executionStatus,
-            exitCode: exitCode
+            exitCode: exitCode, standardOutputData: standardOutputData,
+            standardErrorData: standardErrorData
         )
     }
 

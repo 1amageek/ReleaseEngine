@@ -8,9 +8,52 @@ import ReleaseCore
 import SignoffEngine
 import Testing
 import ToolQualification
+import SignoffToolSupport
 
 @Suite("Signoff behavior")
 struct SignoffBehaviorTests {
+    @Test("actual CLI signoff derives success and refuses missing independent policy",
+        .enabled(if: ProcessInfo.processInfo.environment["LSI_RELEASE_CLI_PATH"] != nil))
+    func actualCLISignoffSuccessAndRefusal() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let executable = try #require(environment["LSI_RELEASE_CLI_PATH"])
+        let evidenceRoot = URL(fileURLWithPath: try #require(environment["LSI_RELEASE_CLI_EVIDENCE"]))
+        let fixture = try await SignoffFixture(retainedRoot: evidenceRoot.appending(path: "fixture"),
+            evaluatedAt: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 1))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let requestPath = evidenceRoot.appending(path: "signoff-request.json")
+        try encoder.encode(fixture.request()).write(to: requestPath, options: .atomic)
+        let runner = TimedProcessRunner(timeoutSeconds: 30, maximumOutputByteCount: 4_194_304, cleanupTimeoutSeconds: 2)
+        let policy = try #require(fixture.records.first?.processQualification.scope.assessmentPolicyArtifact)
+        let policyURL = fixture.root.appending(path: try fixture.relativePath(for: policy).stringValue)
+        let retainedPolicy = try Data(contentsOf: policyURL)
+        for name in ["success", "missing-policy"] {
+            if name == "missing-policy" {
+                try FileManager.default.removeItem(at: policyURL)
+            }
+            let result = try await runner.run(executableURL: URL(fileURLWithPath: executable),
+                arguments: ["signoff", "--request", requestPath.path])
+            try result.standardOutputData.write(to: evidenceRoot.appending(path: name + ".stdout.json"), options: .atomic)
+            try result.standardErrorData.write(to: evidenceRoot.appending(path: name + ".stderr.txt"), options: .atomic)
+            try encoder.encode(["exitCode": result.exitCode]).write(to: evidenceRoot.appending(path: name + ".exit.json"), options: .atomic)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let decoded = try decoder.decode(SignoffResult.self, from: result.standardOutputData)
+            #expect(result.exitCode == (name == "success" ? 0 : 2))
+            #expect(decoded.status == (name == "success" ? .completed : .blocked))
+            if name != "success" {
+                #expect(decoded.payload.bundle == nil)
+                #expect(decoded.payload.passed == false)
+                #expect(!decoded.artifacts.contains { $0.descriptor.kind == .release })
+                #expect(decoded.diagnostics.contains { $0.code.rawValue == "PROCESS_QUALIFICATION_RECONSTRUCTION_FAILED" })
+            }
+        }
+        try retainedPolicy.write(to: policyURL, options: .withoutOverwriting)
+        #expect(try SHA256ContentDigester().digest(data: Data(contentsOf: policyURL)) == policy.digest)
+    }
+
     @Test("digital and mixed-signal profiles require every production axis")
     func builtInProfiles() {
         let provider = DefaultSignoffProfileProvider()
@@ -506,7 +549,7 @@ struct SignoffBehaviorTests {
 
 private struct SignoffFixture {
     let root: URL
-    let evaluatedAt = Date(timeIntervalSince1970: 1_000)
+    let evaluatedAt: Date
     let designArtifact: ArtifactReference
     let pdkArtifact: ArtifactReference
     let designDigest: String
@@ -515,8 +558,9 @@ private struct SignoffFixture {
     let bundleReference: SignoffBundleReference
     let artifactBindingsByID: [ArtifactID: ReleaseArtifactBinding]
 
-    init(failedAxis: ReleaseSignoffAxis? = nil) async throws {
-        root = FileManager.default.temporaryDirectory
+    init(failedAxis: ReleaseSignoffAxis? = nil, retainedRoot: URL? = nil, evaluatedAt: Date = Date(timeIntervalSince1970: 1_000)) async throws {
+        self.evaluatedAt = evaluatedAt
+        root = retainedRoot ?? FileManager.default.temporaryDirectory
             .appending(path: "signoff-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var generatedBindings: [ArtifactID: ReleaseArtifactBinding] = [:]
@@ -581,6 +625,9 @@ private struct SignoffFixture {
             root: root,
             bindings: &generatedBindings
         )
+        let assessment = try AssessmentFixture(root: root, caseID: "signoff-corpus", metricID: "failure-count",
+            originalInputs: [designArtifact, pdkArtifact], phases: ["signoff"])
+        try assessment.register(rootID: ArtifactRootID(rawValue: "signoff-test-root"), root: root, bindings: &generatedBindings)
         let scope = ToolQualificationScope(
             implementationID: "signoff-tool",
             toolVersion: "1.0.0",
@@ -595,7 +642,8 @@ private struct SignoffFixture {
                 implementationID: "signoff-oracle",
                 version: "2.0.0",
                 binaryDigest: oracle.digest.hexadecimalValue
-            )
+            ),
+            assessmentPolicyArtifact: assessment.policy
         )
         var reports: [ArtifactReference] = []
         for axis in ReleaseSignoffAxis.allCases {
@@ -619,23 +667,25 @@ private struct SignoffFixture {
         let primaryOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "signoff-corpus",
             executionID: "signoff-primary", producer: operationalToolProducer, executableArtifact: tool,
             inputArtifacts: [designArtifact, pdkArtifact], phaseIDs: ["signoff"],
-            metricPhaseIDs: ["failure-count": ["signoff"]], modelReceiptArtifacts: [],
-            observedMetrics: ["failure-count": 0]).canonicalData(),
+            metricPhaseIDs: ["failure-count": ["signoff"]],
+            metricDefinitionArtifacts: ["failure-count": assessment.definition],
+            modelReceiptArtifacts: [], observedMetrics: ["failure-count": 0]).canonicalData(),
             path: "qualification/primary-original.json", kind: .evidence, role: .output,
             root: root, bindings: &generatedBindings)
         let oracleProducer = try ProducerIdentity(kind: .tool, identifier: "signoff-oracle", version: "2.0.0")
         let oracleOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "signoff-corpus",
             executionID: "signoff-oracle", producer: oracleProducer, executableArtifact: oracle,
             inputArtifacts: [designArtifact, pdkArtifact], phaseIDs: ["signoff"],
-            metricPhaseIDs: ["failure-count": ["signoff"]], modelReceiptArtifacts: [],
-            observedMetrics: ["failure-count": 0]).canonicalData(),
+            metricPhaseIDs: ["failure-count": ["signoff"]],
+            metricDefinitionArtifacts: ["failure-count": assessment.definition],
+            modelReceiptArtifacts: [], observedMetrics: ["failure-count": 0]).canonicalData(),
             path: "qualification/oracle-original.json", kind: .evidence, role: .output,
             root: root, bindings: &generatedBindings)
         let caseOutcome = ToolQualificationCaseOutcome(
             caseID: "signoff-corpus",
             originalExecutionArtifact: primaryOriginal,
             coverageTags: ["all-release-axes"],
-            comparisons: [ToolQualificationMetricComparison(metricID: "failure-count", observed: 0, expected: 0)]
+            comparisons: [ToolQualificationMetricComparison(metricID: "failure-count", observed: 0, expected: 0, criterionArtifact: assessment.primaryCriterion)]
         )
         let oracleOutcome = ToolQualificationCaseOutcome(caseID: caseOutcome.caseID,
             originalExecutionArtifact: oracleOriginal,
@@ -646,7 +696,7 @@ private struct SignoffFixture {
             toolID: "signoff-tool",
             scope: scope,
             issuer: issuer,
-            inputArtifacts: [designArtifact, pdkArtifact],
+            inputArtifacts: [designArtifact, pdkArtifact] + assessment.inputs,
             outputArtifacts: reports + [primaryOriginal],
             cases: [caseOutcome],
             checkedAt: evaluatedAt
@@ -666,7 +716,7 @@ private struct SignoffFixture {
             oracleToolID: "signoff-oracle",
             scope: scope,
             issuer: issuer,
-            inputArtifacts: [designArtifact, pdkArtifact],
+            inputArtifacts: [designArtifact, pdkArtifact] + assessment.inputs,
             primaryOutputArtifacts: reports + [primaryOriginal],
             oracleOutputArtifacts: [oracleOutput, oracleOriginal],
             cases: [ToolOracleCaseComparison(
@@ -676,7 +726,8 @@ private struct SignoffFixture {
                 agreementComparisons: [ToolOracleMetricComparison(
                     metricID: "failure-count",
                     primaryObserved: 0,
-                    oracleObserved: 0
+                    oracleObserved: 0,
+                            criterionArtifact: assessment.agreementCriterion
                 )]
             )],
             checkedAt: evaluatedAt
@@ -695,7 +746,7 @@ private struct SignoffFixture {
             toolID: "signoff-tool",
             scope: scope,
             issuer: issuer,
-            inputArtifacts: [designArtifact, pdkArtifact],
+            inputArtifacts: [designArtifact, pdkArtifact] + assessment.inputs,
             outputArtifacts: reports,
             checkedAt: evaluatedAt
         )
@@ -721,7 +772,7 @@ private struct SignoffFixture {
             corpusResultArtifacts: [corpusArtifact],
             oracleResultArtifacts: [oracleResultArtifact],
             healthResultArtifacts: [healthArtifact],
-            inputArtifacts: [designArtifact, pdkArtifact],
+            inputArtifacts: [designArtifact, pdkArtifact] + assessment.inputs,
             outputArtifacts: reports + [oracleOutput, primaryOriginal, oracleOriginal],
             qualifiedAt: evaluatedAt.addingTimeInterval(-10),
             expiresAt: evaluatedAt.addingTimeInterval(10)
@@ -813,10 +864,20 @@ private struct SignoffFixture {
         designKind: ReleaseDesignKind = .digital,
         includeProjectRoot: Bool = true
     ) async throws -> SignoffResult {
+        let request = try request(waivers: waivers, records: suppliedRecords,
+            evidence: suppliedEvidence, inputs: suppliedInputs, profileID: profileID,
+            designKind: designKind, includeProjectRoot: includeProjectRoot)
+        return try await DefaultSignoffEvaluator(now: { evaluatedAt }).execute(request)
+    }
+
+    func request(waivers: [SignoffWaiver] = [], records suppliedRecords: [ReleaseSignoffEvidenceReference]? = nil,
+        evidence suppliedEvidence: [ArtifactReference]? = nil, inputs suppliedInputs: [ArtifactReference]? = nil,
+        profileID: String = "digital", designKind: ReleaseDesignKind = .digital,
+        includeProjectRoot: Bool = true) throws -> SignoffRequest {
         let evaluatedRecords = suppliedRecords ?? records
         let inputReferences = suppliedInputs ?? boundInputs(for: evaluatedRecords)
         let evidenceReferences = suppliedEvidence ?? evaluatedRecords.map(\.artifact)
-        return try await DefaultSignoffEvaluator(now: { evaluatedAt }).execute(SignoffRequest(
+        return SignoffRequest(
             runID: "signoff",
             inputBindings: try inputReferences.map(binding(for:)),
             profileID: profileID,
@@ -832,7 +893,7 @@ private struct SignoffFixture {
                 from: bundleReference.artifact.availability,
                 descriptor: bundleReference.artifact.reference.descriptor
             )
-        ))
+        )
     }
 
     func binding(for reference: ArtifactReference) throws -> ReleaseArtifactBinding {

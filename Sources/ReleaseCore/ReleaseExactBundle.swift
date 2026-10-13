@@ -2,9 +2,10 @@ import CircuiteFoundation
 import DesignDatabaseCore
 
 public struct ReleaseExactBundle: Sendable, Hashable, Codable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public let schemaVersion: Int
+    public let rootRevision: DesignRevisionReference
     public let databaseRevisions: [ReleaseDatabaseRevisionBinding]
     public let semanticDependencyGraphDigest: ContentDigest
     public let contentIdentities: [ArtifactID]
@@ -13,6 +14,7 @@ public struct ReleaseExactBundle: Sendable, Hashable, Codable {
     public let retentionReceipts: [DesignRevisionRetentionReceipt]
 
     public init(
+        rootRevision: DesignRevisionReference,
         databaseRevisions: [ReleaseDatabaseRevisionBinding],
         semanticDependencyGraphDigest: ContentDigest,
         contentIdentities: [ArtifactID],
@@ -22,6 +24,7 @@ public struct ReleaseExactBundle: Sendable, Hashable, Codable {
     ) {
         self.init(
             schemaVersion: Self.currentSchemaVersion,
+            rootRevision: rootRevision,
             databaseRevisions: databaseRevisions,
             semanticDependencyGraphDigest: semanticDependencyGraphDigest,
             contentIdentities: contentIdentities,
@@ -35,6 +38,7 @@ public struct ReleaseExactBundle: Sendable, Hashable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decoded = Self(
             schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
+            rootRevision: try container.decode(DesignRevisionReference.self, forKey: .rootRevision),
             databaseRevisions: try container.decode(
                 [ReleaseDatabaseRevisionBinding].self,
                 forKey: .databaseRevisions
@@ -66,6 +70,7 @@ public struct ReleaseExactBundle: Sendable, Hashable, Codable {
 
     private init(
         schemaVersion: Int,
+        rootRevision: DesignRevisionReference,
         databaseRevisions: [ReleaseDatabaseRevisionBinding],
         semanticDependencyGraphDigest: ContentDigest,
         contentIdentities: [ArtifactID],
@@ -74,6 +79,7 @@ public struct ReleaseExactBundle: Sendable, Hashable, Codable {
         retentionReceipts: [DesignRevisionRetentionReceipt]
     ) {
         self.schemaVersion = schemaVersion
+        self.rootRevision = rootRevision
         self.databaseRevisions = databaseRevisions.sorted {
             if $0.databaseRole != $1.databaseRole {
                 return $0.databaseRole < $1.databaseRole

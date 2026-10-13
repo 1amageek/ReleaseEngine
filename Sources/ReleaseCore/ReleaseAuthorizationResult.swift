@@ -6,7 +6,7 @@ import Foundation
 public struct ReleaseAuthorizationResult: Sendable, Hashable, Codable, ArtifactProducing,
     DiagnosticReporting, EvidenceProviding
 {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
     public let schemaVersion: Int
     public let status: ReleaseAuthorizationStatus
@@ -127,8 +127,9 @@ public struct ReleaseAuthorizationResult: Sendable, Hashable, Codable, ArtifactP
                   !approval.reviewer.trimmingCharacters(
                     in: .whitespacesAndNewlines
                   ).isEmpty,
-                  approval.evidence.stageResult.reference
-                    == signoffBundle.artifact.reference else {
+                  approval.evidence.stageResult.reference != signoffBundle.artifact.reference,
+                  approval.evidence.stageResult.reference.descriptor.kind == .report,
+                  approval.evidence.stageResult.reference.descriptor.format == .json else {
                 throw ReleaseAuthorizationResultValidationError.authorizedApprovalInvalid
             }
             guard !hasError else {

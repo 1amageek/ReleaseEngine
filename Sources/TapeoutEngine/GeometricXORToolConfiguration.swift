@@ -9,6 +9,8 @@ public struct GeometricXORToolConfiguration: Sendable, Hashable {
     public let reportOutput: ReleaseArtifactDestination
     public let arguments: [String]
     public let environment: [String: String]
+    public let maximumOutputByteCount: UInt64
+    public let cleanupTimeoutSeconds: Double
     public let timeoutSeconds: Double
 
     public init(
@@ -17,8 +19,14 @@ public struct GeometricXORToolConfiguration: Sendable, Hashable {
         reportOutput: ReleaseArtifactDestination,
         arguments: [String] = [],
         environment: [String: String] = ["LANG": "C", "LC_ALL": "C", "TZ": "UTC"],
+        maximumOutputByteCount: UInt64,
+        cleanupTimeoutSeconds: Double,
         timeoutSeconds: Double = 300
     ) throws {
+        guard maximumOutputByteCount > 0, maximumOutputByteCount <= UInt64(Int.max),
+              cleanupTimeoutSeconds.isFinite, cleanupTimeoutSeconds > 0 else {
+            throw GeometricXORToolConfigurationError.invalidExecutionBudget
+        }
         guard timeoutSeconds.isFinite, timeoutSeconds > 0 else {
             throw GeometricXORToolConfigurationError.invalidTimeout(timeoutSeconds)
         }
@@ -77,6 +85,8 @@ public struct GeometricXORToolConfiguration: Sendable, Hashable {
         ]) { _, deterministicValue in
             deterministicValue
         }
+        self.maximumOutputByteCount = maximumOutputByteCount
+        self.cleanupTimeoutSeconds = cleanupTimeoutSeconds
         self.timeoutSeconds = timeoutSeconds
     }
 

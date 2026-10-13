@@ -18,6 +18,7 @@ struct ReleaseAuthorizationTests {
 
         let result = try await fixture.authorizer().execute(fixture.request())
 
+        try retainReleaseAPIEvidence(fixture: fixture, request: fixture.request(), result: result, name: "single-success")
         #expect(result.status == .authorized)
         #expect(result.signoffBundle == fixture.bundleReference)
         #expect(result.diagnostics.isEmpty)
@@ -51,6 +52,50 @@ struct ReleaseAuthorizationTests {
         #expect(originals.isSubset(of: Set(result.evidence.provenance.inputs)))
         #expect(Set(originals.map(\.id)).isSubset(of: Set(fixture.exactReleaseBundle.contentIdentities)))
         #expect(fixture.qualificationRequest.descriptor.trustProfile.processQualification?.qualifiedModelIDs.isEmpty == true)
+    }
+
+    @Test("exact multi-database closure composes with real retained approval authentication")
+    func authorizesMultiDatabaseClosure() async throws {
+        let fixture = try await Fixture(additionalDatabase: true)
+        defer { removeFixture(fixture.root) }
+        let result = try await fixture.authorizer().execute(fixture.request())
+        try retainReleaseAPIEvidence(fixture: fixture, request: fixture.request(), result: result, name: "multi-success")
+        #expect(result.status == .authorized)
+        #expect(result.exactReleaseBundle?.databaseRevisions.count == 2)
+        #expect(result.exactReleaseBundle?.retentionReceipts.count == 2)
+        let bytes = try JSONEncoder().encode(result)
+        #expect(try JSONDecoder().decode(ReleaseAuthorizationResult.self, from: bytes) == result)
+    }
+
+    @Test("authenticated fact mismatches block the default authorizer", arguments: TestReleaseExactFactsReader.Fault.allCases.filter { $0 != .none })
+    func refusesCurrentFacts(_ fault: TestReleaseExactFactsReader.Fault) async throws {
+        let fixture = try await Fixture()
+        defer { removeFixture(fixture.root) }
+        let reader = try TestReleaseExactFactsReader(bundle: fixture.exactReleaseBundle, date: fixture.evaluatedAt, fault: fault)
+        let result = try await fixture.authorizer(factsReader: reader).execute(fixture.request())
+        if fault == .releasedOnFinalRead {
+            try retainReleaseAPIEvidence(fixture: fixture, request: fixture.request(), result: result, name: "current-claim-final-refusal")
+        }
+        #expect(result.status == .blocked)
+        #expect(result.artifacts.isEmpty)
+        #expect(result.diagnostics.contains { $0.code.rawValue == "RELEASE_EXACT_FACTS_INVALID" })
+    }
+
+    @Test("caller audit time cannot revive expired qualification")
+    func refusesBackdatedQualification() async throws {
+        let fixture = try await Fixture()
+        defer { removeFixture(fixture.root) }
+        let actualTime = fixture.evaluatedAt.addingTimeInterval(11)
+        let result = try await fixture.authorizer(clock: { actualTime }).execute(fixture.request())
+        #expect(result.status == .blocked)
+        #expect(result.diagnostics.contains { $0.code.rawValue == "PROCESS_QUALIFICATION_INVALID" || $0.code.rawValue == "RELEASE_EVIDENCE_EXPIRED" })
+    }
+
+    @Test("observation budget is explicit, finite and positive", arguments: [0.0, -1.0, Double.infinity, Double.nan])
+    func rejectsInvalidObservationBudget(_ value: Double) {
+        #expect(throws: ReleaseExactFactsValidationError.invalidObservationPolicy) {
+            try ReleaseExactObservationPolicy(maximumObservationAgeSeconds: value)
+        }
     }
 
     @Test("human approval cannot replace missing or altered qualification originals and exact source inputs",
@@ -87,6 +132,7 @@ struct ReleaseAuthorizationTests {
         let fixture = try await Fixture()
         defer { removeFixture(fixture.root) }
         let exactBundle = ReleaseExactBundle(
+            rootRevision: fixture.exactReleaseBundle.rootRevision,
             databaseRevisions: fixture.exactReleaseBundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.exactReleaseBundle
                 .semanticDependencyGraphDigest,
@@ -114,6 +160,7 @@ struct ReleaseAuthorizationTests {
         let fixture = try await Fixture()
         defer { removeFixture(fixture.root) }
         let exactBundle = ReleaseExactBundle(
+            rootRevision: fixture.exactReleaseBundle.rootRevision,
             databaseRevisions: fixture.exactReleaseBundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.exactReleaseBundle
                 .semanticDependencyGraphDigest,
@@ -148,6 +195,7 @@ struct ReleaseAuthorizationTests {
             byteCount: 1
         )
         let exactBundle = ReleaseExactBundle(
+            rootRevision: fixture.exactReleaseBundle.rootRevision,
             databaseRevisions: fixture.exactReleaseBundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.exactReleaseBundle
                 .semanticDependencyGraphDigest,
@@ -184,6 +232,7 @@ struct ReleaseAuthorizationTests {
             byteCount: 1
         )
         let exactBundle = ReleaseExactBundle(
+            rootRevision: fixture.exactReleaseBundle.rootRevision,
             databaseRevisions: fixture.exactReleaseBundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.exactReleaseBundle
                 .semanticDependencyGraphDigest,
@@ -471,6 +520,7 @@ struct ReleaseAuthorizationTests {
             $0.reference.id != originalFlowBinding.reference.id
         } + [forgedReleaseBinding]
         let exact = ReleaseExactBundle(
+            rootRevision: base.exactReleaseBundle.rootRevision,
             databaseRevisions: base.exactReleaseBundle.databaseRevisions,
             semanticDependencyGraphDigest: base.exactReleaseBundle
                 .semanticDependencyGraphDigest,
@@ -486,6 +536,7 @@ struct ReleaseAuthorizationTests {
             retentionReceipts: base.exactReleaseBundle.retentionReceipts
         )
         let request = ReleaseAuthorizationRequest(
+            rootRevision: base.rootRevision,
             runID: base.runID,
             stageID: base.stageID,
             signoffBundle: base.signoffBundle,
@@ -645,8 +696,9 @@ private struct Fixture {
     let decision: ToolTrustDecision
     let exactReleaseBundle: ReleaseExactBundle
     let artifactBindingsByID: [ArtifactID: ReleaseArtifactBinding]
+    let ledger: FlowRunLedger
 
-    init(includeAllAxes: Bool = true) async throws {
+    init(includeAllAxes: Bool = true, additionalDatabase: Bool = false) async throws {
         let fixtureToolID = "release-test-tool"
         root = FileManager.default.temporaryDirectory
             .appending(path: "release-authorization-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -709,23 +761,21 @@ private struct Fixture {
             pdkDigest: bundle.pdkDigest,
             finalLayoutDigest: bundle.finalLayoutDigest
         )
-        bundleFlowArtifact = try Self.flowBinding(
-            bundleArtifact,
-            logicalID: "signoff-stage-result"
-        )
-
-        try Data("plan".utf8).write(to: root.appending(path: "plan.json"), options: .atomic)
-        let planReleaseBinding = try Self.reference(
-            path: "plan.json",
-            role: .input,
-            kind: .request,
-            root: root,
-            bindings: &generatedBindings
-        )
-        planArtifact = try Self.flowBinding(
-            planReleaseBinding,
-            logicalID: "release-plan"
-        )
+        let reviewedStageResult = FlowStageResult(stageID: "release", status: .blocked,
+            gates: [FlowGateResult(gateID: "signoff", status: .passed),
+                FlowGateResult(gateID: "approval", status: .incomplete)],
+            artifacts: [try Self.flowBinding(bundleArtifact, logicalID: "signoff-bundle")])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(reviewedStageResult).write(to: root.appending(path: "reviewed-stage.json"), options: .atomic)
+        bundleFlowArtifact = try Self.flowBinding(Self.reference(path: "reviewed-stage.json",
+            role: .output, kind: .report, root: root, bindings: &generatedBindings), logicalID: "reviewed-stage")
+        let plan = FlowRunPlan(runID: "run", intent: "Synthetic release policy fixture",
+            stages: [FlowStageDefinition(stageID: "release", displayName: "Release", requiresApproval: true)])
+        try encoder.encode(plan).write(to: root.appending(path: "plan.json"), options: .atomic)
+        let planReleaseBinding = try Self.reference(path: "plan.json", role: .input,
+            kind: .request, root: root, bindings: &generatedBindings)
+        planArtifact = try Self.flowBinding(planReleaseBinding, logicalID: "run-plan")
         qualificationRequest = productionTrust.request
         decision = productionTrust.decision
         let approval = FlowApprovalRecord(
@@ -762,43 +812,26 @@ private struct Fixture {
             databaseID: databaseID,
             revisionID: DesignRevisionID(high: 0, low: 1)
         )
-        let retention = DesignRevisionRetentionReceipt(
-            operation: DesignDatabaseOperationReference(
-                databaseID: databaseID,
-                authorizationSubjectScopeID: try DesignAuthorizationSubjectScopeID(
-                    high: 0,
-                    low: 1
-                ),
-                operationID: try DesignDatabaseOperationID(
-                    rawValue: "release-fixture-retention"
-                )
-            ),
-            claimID: try DesignRevisionRetentionID(rawValue: "release-fixture"),
-            revision: revision,
-            generation: 1,
-            reachabilityGeneration: 1,
-            state: .active,
-            outcomeDigest: try ContentDigest(
-                algorithm: .sha256,
-                hexadecimalValue: String(repeating: "e", count: 64)
-            )
-        )
+        var databaseBindings = [ReleaseDatabaseRevisionBinding(databaseRole: "design", revision: revision)]
+        if additionalDatabase {
+            databaseBindings.append(ReleaseDatabaseRevisionBinding(databaseRole: "library",
+                revision: DesignRevisionReference(databaseID: try DesignDatabaseID(high: 0, low: 2),
+                    revisionID: DesignRevisionID(high: 0, low: 2))))
+        }
+        let retentions = try databaseBindings.map { try makeTestReleaseRetention(revision: $0.revision) }
         let exactBundleRequest = ReleaseExactBundleBuildRequest(
-            databaseRevisions: [ReleaseDatabaseRevisionBinding(
-                databaseRole: "design",
-                revision: revision
-            )],
-            semanticDependencyGraphDigest: try ContentDigest(
-                algorithm: .sha256,
-                hexadecimalValue: String(repeating: "d", count: 64)
-            ),
+            rootRevision: revision,
+            reviewedStageResultData: try Data(contentsOf: root.appending(path: "reviewed-stage.json")),
+            databaseRevisions: databaseBindings,
+            semanticDependencyGraphDigest: try DesignSemanticDependencyGraphDigest.root(
+                makeTestReleaseDependencyIdentity(rootRevision: revision, bindings: databaseBindings), using: SHA256ContentDigester()),
             signoffBundle: bundle,
             signoffBundleReference: bundleReference,
             approval: approval,
             approvalArtifacts: [approvalArtifact],
             toolQualificationRequests: [productionTrust.request],
             qualificationRecordArtifacts: [qualificationRecordArtifact],
-            retentionReceipts: [retention]
+            retentionReceipts: retentions
         )
         if includeAllAxes {
             exactReleaseBundle = try DefaultReleaseExactBundleBuilder().build(
@@ -807,6 +840,7 @@ private struct Fixture {
         } else {
             let inventory = ReleaseExactContentInventory(request: exactBundleRequest)
             exactReleaseBundle = ReleaseExactBundle(
+                rootRevision: exactBundleRequest.rootRevision,
                 databaseRevisions: exactBundleRequest.databaseRevisions,
                 semanticDependencyGraphDigest: exactBundleRequest
                     .semanticDependencyGraphDigest,
@@ -817,6 +851,24 @@ private struct Fixture {
                 retentionReceipts: exactBundleRequest.retentionReceipts
             )
         }
+        let retainedArtifacts = [planArtifact, bundleFlowArtifact, approvalArtifact,
+            qualificationRecordArtifact, try Self.flowBinding(bundleArtifact, logicalID: "signoff-bundle")]
+        let reviewAction = FlowRunActionRecord(actionID: "review-retain", runID: "run", stageID: "release",
+            actor: FlowRunActor(kind: .system, identifier: "design-flow-kernel"),
+            actionKind: "approval.review.retain", status: .succeeded, inputs: [planArtifact.reference],
+            outputs: [bundleFlowArtifact.reference], createdAt: evaluatedAt.addingTimeInterval(-1))
+        let approvalAction = FlowRunActionRecord(actionID: "approve", runID: "run", stageID: "release",
+            actor: FlowRunActor(kind: .human, identifier: approval.reviewer),
+            actionKind: FlowRunReviewDecisionKind.approval.rawValue, status: .succeeded,
+            inputs: [planArtifact.reference, bundleFlowArtifact.reference], outputs: [approvalArtifact.reference],
+            context: FlowRunActionContext(reviewDecision: .init(kind: .approval, decision: "approved",
+                targetID: "release", targetPath: "approvals/release.json", reason: "Synthetic policy fixture")), createdAt: evaluatedAt)
+        ledger = FlowRunLedger(runID: "run", runManifest: try FlowRunManifest(runID: "run", status: .blocked,
+            actor: FlowRunActor(kind: .agent, identifier: "fixture"), intent: plan.intent,
+            createdAt: evaluatedAt.addingTimeInterval(-5), updatedAt: evaluatedAt,
+            startedAt: evaluatedAt.addingTimeInterval(-5), finishedAt: evaluatedAt, artifacts: retainedArtifacts),
+            plan: plan, stages: [reviewedStageResult], artifacts: retainedArtifacts,
+            actions: [reviewAction, approvalAction], approvals: [approval])
         artifactBindingsByID = generatedBindings
     }
 
@@ -837,6 +889,7 @@ private struct Fixture {
             )
         )
         return ReleaseAuthorizationRequest(
+            rootRevision: exactReleaseBundle.rootRevision,
             runID: "run",
             stageID: "release",
             signoffBundle: bundleReference,
@@ -856,8 +909,9 @@ private struct Fixture {
     }
 
     func authorizer(
-        approvalAuthenticator: any ReleaseApprovalAuthenticating =
-            AcceptingReleaseApprovalAuthenticator()
+        approvalAuthenticator: (any ReleaseApprovalAuthenticating)? = nil,
+        factsReader: (any ReleaseExactFactsReading)? = nil,
+        clock: (@Sendable () -> Date)? = nil
     ) throws -> DefaultReleaseAuthorizer {
         let qualificationReader = TestToolQualificationArtifactReader(
             root: root,
@@ -872,10 +926,15 @@ private struct Fixture {
             ),
             completionDate: { evaluatedAt }
         )
-        return DefaultReleaseAuthorizer(
+        return try DefaultReleaseAuthorizer(
             qualificationEngine: qualificationEngine,
+            exactFactsReader: try factsReader ?? TestReleaseExactFactsReader(bundle: exactReleaseBundle, date: evaluatedAt),
+            observationPolicy: ReleaseExactObservationPolicy(maximumObservationAgeSeconds: 30),
             artifactReader: LocalReleaseArtifactReader(workspaceRoot: root),
-            approvalAuthenticator: approvalAuthenticator
+            approvalAuthenticator: approvalAuthenticator ?? AttestedReleaseApprovalAuthenticator(
+                ledgerReader: TestReleaseApprovalLedgerReader(ledger: ledger),
+                artifactReader: LocalReleaseArtifactReader(workspaceRoot: root)),
+            now: clock ?? { evaluatedAt }
         )
     }
 
@@ -905,6 +964,7 @@ private struct Fixture {
         artifactBindings: [ReleaseArtifactBinding]? = nil
     ) -> ReleaseAuthorizationRequest {
         ReleaseAuthorizationRequest(
+            rootRevision: request.rootRevision,
             runID: request.runID,
             stageID: request.stageID,
             signoffBundle: request.signoffBundle,
@@ -1081,6 +1141,9 @@ struct ProductionTrustFixture {
             Data("oracle-output".utf8), path: "qualification/oracle-output.json", kind: .report,
             role: .output, root: root, bindings: &generatedBindings
         )
+        let assessment = try AssessmentFixture(root: root, caseID: "release-case", metricID: "failure-count",
+            originalInputs: [input, pdk], phases: ["release"])
+        try assessment.register(rootID: ArtifactRootID(rawValue: "release-authorization-test-root"), root: root, bindings: &generatedBindings)
         scope = ToolQualificationScope(
             implementationID: toolID,
             toolVersion: toolProducer.version,
@@ -1095,18 +1158,21 @@ struct ProductionTrustFixture {
                 implementationID: oracleProducer.identifier,
                 version: oracleProducer.version,
                 binaryDigest: oracle.digest.hexadecimalValue
-            )
+            ),
+            assessmentPolicyArtifact: assessment.policy
         )
         pdkDigest = pdk.digest.hexadecimalValue
         let primaryOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "release-case",
             executionID: "release-primary", producer: toolProducer, executableArtifact: tool,
             inputArtifacts: [input, pdk], phaseIDs: ["release"], metricPhaseIDs: ["failure-count": ["release"]],
+            metricDefinitionArtifacts: ["failure-count": assessment.definition],
             modelReceiptArtifacts: [], observedMetrics: ["failure-count": 0]).canonicalData(),
             path: "qualification/primary-original.json", kind: .evidence, role: .output,
             root: root, bindings: &generatedBindings)
         let oracleOriginal = try Self.write(ToolQualificationCaseExecution(caseID: "release-case",
             executionID: "release-oracle", producer: oracleProducer, executableArtifact: oracle,
             inputArtifacts: [input, pdk], phaseIDs: ["release"], metricPhaseIDs: ["failure-count": ["release"]],
+            metricDefinitionArtifacts: ["failure-count": assessment.definition],
             modelReceiptArtifacts: [], observedMetrics: ["failure-count": 0]).canonicalData(),
             path: "qualification/oracle-original.json", kind: .evidence, role: .output,
             root: root, bindings: &generatedBindings)
@@ -1118,7 +1184,8 @@ struct ProductionTrustFixture {
                 ToolQualificationMetricComparison(
                     metricID: "failure-count",
                     observed: 0,
-                    expected: 0
+                    expected: 0,
+                    criterionArtifact: assessment.primaryCriterion
                 )
             ]
         )
@@ -1130,7 +1197,7 @@ struct ProductionTrustFixture {
             toolID: toolID,
             scope: scope,
             issuer: issuer,
-            inputArtifacts: [input, pdk],
+            inputArtifacts: [input, pdk] + assessment.inputs,
             outputArtifacts: [output, primaryOriginal],
             cases: [outcome],
             checkedAt: evaluatedAt
@@ -1146,7 +1213,7 @@ struct ProductionTrustFixture {
             oracleToolID: oracleProducer.identifier,
             scope: scope,
             issuer: issuer,
-            inputArtifacts: [input, pdk],
+            inputArtifacts: [input, pdk] + assessment.inputs,
             primaryOutputArtifacts: [output, primaryOriginal],
             oracleOutputArtifacts: [oracleOutput, oracleOriginal],
             cases: [
@@ -1158,7 +1225,8 @@ struct ProductionTrustFixture {
                         ToolOracleMetricComparison(
                             metricID: "failure-count",
                             primaryObserved: 0,
-                            oracleObserved: 0
+                            oracleObserved: 0,
+                            criterionArtifact: assessment.agreementCriterion
                         )
                     ]
                 )
@@ -1175,7 +1243,7 @@ struct ProductionTrustFixture {
             toolID: toolID,
             scope: scope,
             issuer: issuer,
-            inputArtifacts: [input, pdk],
+            inputArtifacts: [input, pdk] + assessment.inputs,
             outputArtifacts: [output],
             checkedAt: evaluatedAt
         )
@@ -1202,7 +1270,7 @@ struct ProductionTrustFixture {
                 corpusResultArtifacts: [corpusArtifact],
                 oracleResultArtifacts: [oracleArtifact],
                 healthResultArtifacts: [healthArtifact],
-                inputArtifacts: [input, pdk],
+                inputArtifacts: [input, pdk] + assessment.inputs,
                 outputArtifacts: [output, oracleOutput, primaryOriginal, oracleOriginal],
                 qualifiedAt: evaluatedAt.addingTimeInterval(-10),
                 expiresAt: evaluatedAt.addingTimeInterval(10)
@@ -1245,7 +1313,8 @@ struct ProductionTrustFixture {
             trustProfile: ToolTrustProfile(
                 level: .productionEligible,
                 evidence: evidence,
-                processQualification: processQualification
+                processQualification: processQualification,
+                assessmentPolicyArtifact: assessment.policy
             ),
             environment: ToolEnvironment(platform: "macOS")
         )
@@ -1255,6 +1324,7 @@ struct ProductionTrustFixture {
             minimumLevel: .productionEligible,
             requirePassingHealthCheck: false,
             qualificationScope: scope,
+            assessmentPolicyArtifact: assessment.policy,
             requireIndependentQualificationEvidence: true
         )
         let healthCheck = ToolHealthCheckResult(
@@ -1353,4 +1423,22 @@ private func removeFixture(_ root: URL) {
     } catch {
         Issue.record("Failed to remove release fixture: \(error.localizedDescription)")
     }
+}
+
+private struct TestReleaseApprovalLedgerReader: ReleaseApprovalLedgerReading {
+    let ledger: FlowRunLedger
+    func loadAttestedRunLedger(runID: String) async throws -> FlowRunLedger { ledger }
+}
+
+private func retainReleaseAPIEvidence(fixture: Fixture, request: ReleaseAuthorizationRequest,
+    result: ReleaseAuthorizationResult, name: String) throws {
+    guard let path = ProcessInfo.processInfo.environment["LSI_RELEASE_CLI_EVIDENCE"] else { return }
+    let target = URL(fileURLWithPath: path).deletingLastPathComponent().appending(path: "actual-api/" + name)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: fixture.root, to: target.appending(path: "retained-fixture"))
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(request).write(to: target.appending(path: "request.json"), options: .withoutOverwriting)
+    try encoder.encode(result).write(to: target.appending(path: "result.json"), options: .withoutOverwriting)
+    try encoder.encode(fixture.ledger).write(to: target.appending(path: "attested-ledger-fixture.json"), options: .withoutOverwriting)
 }

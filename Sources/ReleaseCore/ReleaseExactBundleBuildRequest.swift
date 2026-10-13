@@ -1,9 +1,12 @@
+import Foundation
 import CircuiteFoundation
 import DesignDatabaseCore
 import DesignFlowKernel
 import ToolQualification
 
 public struct ReleaseExactBundleBuildRequest: Sendable, Hashable {
+    public let rootRevision: DesignRevisionReference
+    public let reviewedStageResultData: Data
     public let databaseRevisions: [ReleaseDatabaseRevisionBinding]
     public let semanticDependencyGraphDigest: ContentDigest
     public let signoffBundle: SignoffBundle
@@ -16,6 +19,8 @@ public struct ReleaseExactBundleBuildRequest: Sendable, Hashable {
     public let retentionReceipts: [DesignRevisionRetentionReceipt]
 
     public init(
+        rootRevision: DesignRevisionReference,
+        reviewedStageResultData: Data,
         databaseRevisions: [ReleaseDatabaseRevisionBinding],
         semanticDependencyGraphDigest: ContentDigest,
         signoffBundle: SignoffBundle,
@@ -27,6 +32,8 @@ public struct ReleaseExactBundleBuildRequest: Sendable, Hashable {
         additionalContentIdentities: [ArtifactID] = [],
         retentionReceipts: [DesignRevisionRetentionReceipt]
     ) {
+        self.rootRevision = rootRevision
+        self.reviewedStageResultData = reviewedStageResultData
         self.databaseRevisions = databaseRevisions
         self.semanticDependencyGraphDigest = semanticDependencyGraphDigest
         self.signoffBundle = signoffBundle

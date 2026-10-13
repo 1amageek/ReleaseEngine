@@ -17,6 +17,8 @@ public struct LayoutXORResult: Sendable, Hashable, Codable {
     public var differenceCount: UInt64?
     public var differenceAreaSquareMicrometers: Double?
     public var rawReportDigest: ContentDigest?
+    public var standardOutputData: Data?
+    public var standardErrorData: Data?
     public var provenance: ExecutionProvenance?
 
     public init(
@@ -33,7 +35,8 @@ public struct LayoutXORResult: Sendable, Hashable, Codable {
         differenceCount: UInt64? = nil,
         differenceAreaSquareMicrometers: Double? = nil,
         rawReportDigest: ContentDigest? = nil,
-        provenance: ExecutionProvenance? = nil
+        provenance: ExecutionProvenance? = nil,
+        standardOutputData: Data? = nil, standardErrorData: Data? = nil
     ) {
         self.status = status
         self.method = method
@@ -50,6 +53,8 @@ public struct LayoutXORResult: Sendable, Hashable, Codable {
         self.differenceCount = differenceCount
         self.differenceAreaSquareMicrometers = differenceAreaSquareMicrometers
         self.rawReportDigest = rawReportDigest
+        self.standardOutputData = standardOutputData
+        self.standardErrorData = standardErrorData
         self.provenance = provenance
     }
 

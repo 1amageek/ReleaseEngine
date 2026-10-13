@@ -1,13 +1,15 @@
 import CircuiteFoundation
 import DesignFlowKernel
+import DesignDatabaseCore
 import Foundation
 import ReleaseCore
 import ToolQualification
 
 public struct ReleaseAuthorizationRequest: Sendable, Hashable, Codable {
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
 
     public let schemaVersion: Int
+    public let rootRevision: DesignRevisionReference
     public let runID: String
     public let stageID: String
     public let signoffBundle: SignoffBundleReference
@@ -24,6 +26,7 @@ public struct ReleaseAuthorizationRequest: Sendable, Hashable, Codable {
     public let projectRoot: String?
 
     public init(
+        rootRevision: DesignRevisionReference,
         runID: String,
         stageID: String,
         signoffBundle: SignoffBundleReference,
@@ -40,6 +43,7 @@ public struct ReleaseAuthorizationRequest: Sendable, Hashable, Codable {
         projectRoot: String? = nil
     ) {
         self.schemaVersion = Self.currentSchemaVersion
+        self.rootRevision = rootRevision
         self.runID = runID
         self.stageID = stageID
         self.signoffBundle = signoffBundle

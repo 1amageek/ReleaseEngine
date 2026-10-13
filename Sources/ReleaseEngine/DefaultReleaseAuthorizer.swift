@@ -1,5 +1,6 @@
 import CircuiteFoundation
 import DesignFlowKernel
+import DesignDatabaseCore
 import Foundation
 import ReleaseCore
 import SignoffEngine
@@ -13,10 +14,14 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
     private let evidenceValidator: any SignoffEvidenceValidating
     private let evidenceDigester: any SignoffEvidenceDigesting
     private let exactBundleValidator: any ReleaseExactBundleValidating
+    private let exactFactsReader: any ReleaseExactFactsReading
+    private let factsValidator: ReleaseExactFactsValidator
     private let now: @Sendable () -> Date
 
     public init(
         qualificationEngine: any ToolQualificationEngine,
+        exactFactsReader: any ReleaseExactFactsReading,
+        observationPolicy: ReleaseExactObservationPolicy,
         artifactReader: any ReleaseAuthorizationArtifactReading,
         approvalAuthenticator: any ReleaseApprovalAuthenticating,
         profileProvider: any SignoffProfileProviding = DefaultSignoffProfileProvider(),
@@ -25,6 +30,8 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
         exactBundleValidator: any ReleaseExactBundleValidating = DefaultReleaseExactBundleValidator(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.exactFactsReader = exactFactsReader
+        self.factsValidator = ReleaseExactFactsValidator(policy: observationPolicy)
         self.qualificationEngine = qualificationEngine
         self.artifactReader = artifactReader
         self.approvalAuthenticator = approvalAuthenticator
@@ -53,18 +60,38 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
             ))
         }
 
+        if request.rootRevision != request.exactReleaseBundle.rootRevision {
+            diagnostics.append(diagnostic("RELEASE_ROOT_REVISION_MISMATCH", "The request must bind the exact release root."))
+        }
+        diagnostics.append(contentsOf: await validateExactFacts(request, at: startedAt))
         diagnostics.append(contentsOf: validateExactBundle(request))
         diagnostics.append(contentsOf: validateArtifactBindings(request))
-        diagnostics.append(contentsOf: await validateApproval(request))
-        diagnostics.append(contentsOf: await validateQualificationRecords(request))
-        let bundleValidation = await validateBundle(request)
+        diagnostics.append(contentsOf: await validateApproval(request, at: startedAt))
+        diagnostics.append(contentsOf: await validateQualificationRecords(request, at: startedAt))
+        let bundleValidation = await validateBundle(request, at: startedAt)
         diagnostics.append(contentsOf: bundleValidation.diagnostics)
         if let bundle = bundleValidation.bundle {
             diagnostics.append(contentsOf: validateExactContentBindings(
                 request,
                 signoffBundle: bundle
             ))
-            diagnostics.append(contentsOf: await validateTrust(request, bundle: bundle))
+            diagnostics.append(contentsOf: await validateTrust(request, bundle: bundle, at: now()))
+            // Final authenticated lookups follow every retained byte verification.
+            let lookupStartedAt = now()
+            diagnostics.append(contentsOf: await validateExactFacts(request, at: lookupStartedAt))
+            let decisionAt = now()
+            do {
+                try factsValidator.validateTime(start: startedAt, end: lookupStartedAt, at: decisionAt)
+            } catch {
+                diagnostics.append(diagnostic("RELEASE_OBSERVATION_WINDOW_INVALID", String(describing: error)))
+            }
+            if !bundle.waiversAreValid(at: decisionAt)
+                || bundle.evidenceRecords.contains(where: {
+                    !$0.processQualification.isQualified(at: decisionAt, requirePDKScope: true)
+                }) {
+                diagnostics.append(diagnostic("RELEASE_EVIDENCE_EXPIRED", "Retained qualification or waivers expired before the decision."))
+            }
+
         }
 
         let blocked = diagnostics.contains { $0.severity == .error }
@@ -113,6 +140,29 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
             diagnostics: diagnostics,
             provenance: provenance
         )
+    }
+
+    private func validateExactFacts(
+        _ request: ReleaseAuthorizationRequest, at lowerBound: Date
+    ) async -> [DesignDiagnostic] {
+        do {
+            let graph = try await exactFactsReader.readGraph()
+            var retained: [(DesignRevisionRetentionReceipt, ReleaseRetentionFacts)] = []
+            for receipt in request.exactReleaseBundle.retentionReceipts {
+                retained.append((receipt, try await exactFactsReader.readRetention(for: receipt)))
+            }
+            let observedAt = now()
+            try factsValidator.validate(graph, bundle: request.exactReleaseBundle, at: observedAt)
+            for (receipt, facts) in retained {
+                try factsValidator.validate(facts, receipt: receipt, at: observedAt)
+            }
+            guard observedAt >= lowerBound else {
+                throw ReleaseExactFactsValidationError.invalidObservationTime
+            }
+            return []
+        } catch {
+            return [diagnostic("RELEASE_EXACT_FACTS_INVALID", "Authenticated exact facts could not be admitted: \(String(describing: error))")]
+        }
     }
 
     private func validateExactBundle(
@@ -223,7 +273,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
     }
 
     private func validateApproval(
-        _ request: ReleaseAuthorizationRequest
+        _ request: ReleaseAuthorizationRequest, at evaluatedAt: Date
     ) async -> [DesignDiagnostic] {
         guard request.approval.runID == request.runID,
               request.approval.stageID == request.stageID else {
@@ -239,7 +289,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
               !request.approval.reviewer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return [diagnostic("HUMAN_RELEASE_APPROVAL_REQUIRED", "Release requires an identified human reviewer.")]
         }
-        guard request.approval.createdAt <= request.evaluatedAt else {
+        guard request.approval.createdAt <= evaluatedAt else {
             return [diagnostic("RELEASE_APPROVAL_TIMESTAMP_INVALID", "Approval time is later than the authorization evaluation time.")]
         }
         guard request.approvalArtifacts.count == 1,
@@ -280,7 +330,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
                 approval: request.approval,
                 runID: request.runID,
                 signoffBundle: request.signoffBundle.artifact.reference,
-                evaluatedAt: request.evaluatedAt
+                evaluatedAt: evaluatedAt
             )
         } catch {
             return [diagnostic(
@@ -292,7 +342,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
     }
 
     private func validateQualificationRecords(
-        _ request: ReleaseAuthorizationRequest
+        _ request: ReleaseAuthorizationRequest, at evaluatedAt: Date
     ) async -> [DesignDiagnostic] {
         let recordValidator = ToolQualificationRecordValidator()
         let qualificationArtifactReader = ReleaseToolQualificationArtifactReader(
@@ -342,7 +392,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
                   let record = recordsByToolID[toolID],
                   record.descriptor == qualificationRequest.descriptor,
                   qualificationRequest.health.map({ $0 == record.health }) ?? true,
-                  record.issuedAt <= request.evaluatedAt else {
+                  record.issuedAt <= evaluatedAt else {
                 return [diagnostic(
                     "RELEASE_QUALIFICATION_RECORD_MISMATCH",
                     "A qualification record does not match the exact tool evaluation input."
@@ -354,7 +404,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
 
     private func validateTrust(
         _ request: ReleaseAuthorizationRequest,
-        bundle: SignoffBundle
+        bundle: SignoffBundle, at evaluatedAt: Date
     ) async -> [DesignDiagnostic] {
         var diagnostics: [DesignDiagnostic] = []
         let requiredScopes = Set(bundle.toolQualificationScopes)
@@ -419,7 +469,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
                 ))
                 continue
             }
-            guard qualificationRequest.evaluatedAt <= request.evaluatedAt else {
+            guard qualificationRequest.evaluatedAt <= evaluatedAt else {
                 diagnostics.append(diagnostic("RELEASE_TOOL_TRUST_TIMESTAMP_INVALID", "Tool qualification for \(toolID) was evaluated after the release authorization time."))
                 continue
             }
@@ -428,7 +478,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
                 requirement: qualificationRequest.requirement,
                 health: qualificationRequest.health,
                 inputs: qualificationRequest.inputs,
-                evaluatedAt: request.evaluatedAt
+                evaluatedAt: evaluatedAt
             )
             let result: ToolQualificationResult
             do {
@@ -447,7 +497,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
     }
 
     private func validateBundle(
-        _ request: ReleaseAuthorizationRequest
+        _ request: ReleaseAuthorizationRequest, at evaluatedAt: Date
     ) async -> (bundle: SignoffBundle?, diagnostics: [DesignDiagnostic]) {
         var diagnostics: [DesignDiagnostic] = []
         do {
@@ -460,8 +510,8 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
                   axes.count == ReleaseSignoffAxis.allCases.count,
                   Set(axes) == Set(ReleaseSignoffAxis.allCases),
                   bundle.axisResults.allSatisfy({ $0.disposition.isReleaseEligible }),
-                  bundle.issuedAt <= request.evaluatedAt,
-                  bundle.waiversAreValid(at: request.evaluatedAt) else {
+                  bundle.issuedAt <= evaluatedAt,
+                  bundle.waiversAreValid(at: evaluatedAt) else {
                 diagnostics.append(diagnostic("RELEASE_BUNDLE_CONTENT_MISMATCH", "The retained bundle does not match its reference or contains an ineligible signoff axis."))
                 return (nil, diagnostics)
             }
@@ -499,7 +549,7 @@ public struct DefaultReleaseAuthorizer: ReleaseAuthorizing {
                 designDigest: bundle.designDigest,
                 pdkDigest: bundle.pdkDigest,
                 profile: profile,
-                evaluatedAt: request.evaluatedAt
+                evaluatedAt: evaluatedAt
             )
             diagnostics.append(contentsOf: evidenceValidation.diagnostics)
             guard evidenceValidation.blockedAxes.isEmpty,

@@ -17,6 +17,7 @@ struct ReleaseExactBundleValidatorTests {
     func rejectsMissingRetention() throws {
         let fixture = try Fixture()
         let invalid = ReleaseExactBundle(
+            rootRevision: fixture.bundle.rootRevision,
             databaseRevisions: fixture.bundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.bundle.semanticDependencyGraphDigest,
             contentIdentities: fixture.bundle.contentIdentities,
@@ -44,6 +45,7 @@ struct ReleaseExactBundleValidatorTests {
             outcomeDigest: receipt.outcomeDigest
         )
         let invalid = ReleaseExactBundle(
+            rootRevision: fixture.bundle.rootRevision,
             databaseRevisions: fixture.bundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.bundle.semanticDependencyGraphDigest,
             contentIdentities: fixture.bundle.contentIdentities,
@@ -82,6 +84,7 @@ struct ReleaseExactBundleValidatorTests {
         let fixture = try Fixture()
         let duplicate = try #require(fixture.bundle.contentIdentities.first)
         let invalid = ReleaseExactBundle(
+            rootRevision: fixture.bundle.rootRevision,
             databaseRevisions: fixture.bundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.bundle.semanticDependencyGraphDigest,
             contentIdentities: fixture.bundle.contentIdentities + [duplicate],
@@ -114,6 +117,7 @@ struct ReleaseExactBundleValidatorTests {
             outcomeDigest: receipt.outcomeDigest
         )
         let invalid = ReleaseExactBundle(
+            rootRevision: fixture.bundle.rootRevision,
             databaseRevisions: fixture.bundle.databaseRevisions,
             semanticDependencyGraphDigest: fixture.bundle.semanticDependencyGraphDigest,
             contentIdentities: fixture.bundle.contentIdentities,
@@ -181,6 +185,7 @@ struct ReleaseExactBundleValidatorTests {
                 )
             )
             bundle = ReleaseExactBundle(
+                rootRevision: revision,
                 databaseRevisions: [
                     ReleaseDatabaseRevisionBinding(
                         databaseRole: "design",

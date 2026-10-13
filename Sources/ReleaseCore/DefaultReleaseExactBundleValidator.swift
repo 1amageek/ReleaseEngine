@@ -31,6 +31,9 @@ public struct DefaultReleaseExactBundleValidator: ReleaseExactBundleValidating {
             }
         }
 
+        guard bundle.databaseRevisions.contains(where: { $0.revision == bundle.rootRevision }) else {
+            throw .rootRevisionNotRetained
+        }
         guard bundle.semanticDependencyGraphDigest.algorithm == .sha256 else {
             throw .invalidSemanticDependencyGraphDigest(
                 bundle.semanticDependencyGraphDigest

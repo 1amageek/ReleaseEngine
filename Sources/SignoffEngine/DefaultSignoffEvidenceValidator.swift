@@ -298,6 +298,18 @@ public struct DefaultSignoffEvidenceValidator: SignoffEvidenceValidating {
                     )
                 }
             }
+            if requirement.minimumQualificationLevel == .productionEligible {
+                do {
+                    try await ToolProcessQualificationEvidenceValidator().validate(qualification,
+                        reading: RetainedReleaseQualificationArtifactReader(bindings: bindings,
+                            reader: artifactReader, projectRoot: projectRoot), at: evaluatedAt)
+                } catch {
+                    recordBlocked = true
+                    add("PROCESS_QUALIFICATION_RECONSTRUCTION_FAILED",
+                        "Retained qualification failed independent reconstruction: \(String(describing: error))",
+                        axis: axis, entity: record.evidenceID)
+                }
+            }
             if recordBlocked {
                 blockedIDs.append(record.evidenceID)
             } else {

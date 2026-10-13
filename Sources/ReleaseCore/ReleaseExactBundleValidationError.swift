@@ -2,6 +2,7 @@ import CircuiteFoundation
 
 public enum ReleaseExactBundleValidationError: Error, Sendable, Hashable {
     case unsupportedSchemaVersion(actual: Int, expected: Int)
+    case rootRevisionNotRetained
     case emptyDatabaseRevisionSet
     case invalidDatabaseRole(String)
     case duplicateDatabaseRole(String)

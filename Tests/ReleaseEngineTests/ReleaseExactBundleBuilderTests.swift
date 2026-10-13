@@ -23,6 +23,7 @@ struct ReleaseExactBundleBuilderTests {
         ]))
         #expect(Set(bundle.contentIdentities) == Set([
             fixture.plan.reference.id,
+            fixture.request.approval.evidence.stageResult.reference.id,
             fixture.signoff.reference.id,
             fixture.signoffEvidence.id,
             fixture.approvalRecord.reference.id,
@@ -251,11 +252,16 @@ struct ReleaseExactBundleBuilderTests {
                     )
                 )
             )
-            let signoffFlowBinding = try FlowArtifactBinding(
-                logicalID: "signoff-stage-result",
-                reference: signoffReference,
-                availability: signoff.availability
-            )
+            let reviewed = FlowStageResult(stageID: "release.authorization", status: .blocked,
+                gates: [FlowGateResult(gateID: "signoff", status: .passed), FlowGateResult(gateID: "approval", status: .incomplete)],
+                artifacts: [try FlowArtifactBinding(logicalID: "signoff-bundle", reference: signoffReference, availability: signoff.availability)])
+            let snapshotEncoder = JSONEncoder()
+            snapshotEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let snapshotData = try snapshotEncoder.encode(reviewed)
+            let snapshotReference = try Self.artifact(content: snapshotData, role: .output, kind: .report)
+            let signoffFlowBinding = try FlowArtifactBinding(logicalID: "reviewed-stage", reference: snapshotReference,
+                availability: .local(artifactID: snapshotReference.id, rootID: rootID,
+                    relativePath: ArtifactRelativePath(segments: ["release", "reviewed.json"])))
             let approval = FlowApprovalRecord(
                 runID: "release-run",
                 stageID: "release.authorization",
@@ -332,6 +338,8 @@ struct ReleaseExactBundleBuilderTests {
                 )
             )
             request = ReleaseExactBundleBuildRequest(
+                rootRevision: revision,
+                reviewedStageResultData: snapshotData,
                 databaseRevisions: [ReleaseDatabaseRevisionBinding(
                     databaseRole: "design",
                     revision: revision

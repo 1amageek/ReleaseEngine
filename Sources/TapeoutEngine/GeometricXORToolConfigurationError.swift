@@ -1,6 +1,7 @@
 import Foundation
 
 public enum GeometricXORToolConfigurationError: Error, Sendable, Equatable, LocalizedError {
+    case invalidExecutionBudget
     case invalidTimeout(Double)
     case invalidReportArtifact
     case qualificationBindingInventoryMismatch
@@ -12,6 +13,8 @@ public enum GeometricXORToolConfigurationError: Error, Sendable, Equatable, Loca
 
     public var errorDescription: String? {
         switch self {
+        case .invalidExecutionBudget:
+            return "Output and cleanup budgets must be positive and representable."
         case .invalidTimeout(let timeout):
             return "Geometric XOR timeout must be positive and finite: \(timeout)."
         case .invalidReportArtifact:

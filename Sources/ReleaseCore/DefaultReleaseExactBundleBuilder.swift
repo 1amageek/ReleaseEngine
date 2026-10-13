@@ -1,6 +1,7 @@
 import CircuiteFoundation
 import CircuiteFoundationCrypto
 import Foundation
+import DesignFlowKernel
 
 public struct DefaultReleaseExactBundleBuilder: ReleaseExactBundleBuilding {
     private let validator: any ReleaseExactBundleValidating
@@ -20,6 +21,7 @@ public struct DefaultReleaseExactBundleBuilder: ReleaseExactBundleBuilding {
         try validateOwnerOutputs(request)
         let inventory = ReleaseExactContentInventory(request: request)
         let bundle = ReleaseExactBundle(
+            rootRevision: request.rootRevision,
             databaseRevisions: request.databaseRevisions,
             semanticDependencyGraphDigest: request.semanticDependencyGraphDigest,
             contentIdentities: inventory.contentIdentities,
@@ -69,8 +71,20 @@ public struct DefaultReleaseExactBundleBuilder: ReleaseExactBundleBuilding {
         guard request.approval.verdict != .rejected else {
             throw .approvalRejected
         }
-        guard request.approval.evidence.stageResult.reference
-                == reference.artifact.reference else {
+        let snapshotData = request.reviewedStageResultData
+        let snapshot: DesignFlowKernel.FlowStageResult
+        let snapshotDigest: ContentDigest
+        do {
+            snapshot = try JSONDecoder().decode(DesignFlowKernel.FlowStageResult.self, from: snapshotData)
+            snapshotDigest = try digester.digest(data: snapshotData, using: .sha256)
+        } catch {
+            throw .approvalSignoffArtifactMismatch
+        }
+        let snapshotReference = request.approval.evidence.stageResult.reference
+        guard snapshot.stageID == request.approval.stageID,
+              snapshot.artifacts.contains(where: { $0.reference == signoffArtifact }),
+              snapshotReference.digest == snapshotDigest,
+              snapshotReference.byteCount == UInt64(snapshotData.count) else {
             throw .approvalSignoffArtifactMismatch
         }
     }

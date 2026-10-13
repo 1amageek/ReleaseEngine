@@ -7,36 +7,36 @@ let circuiteFoundationDependency: Package.Dependency = .package(
 )
 
 let pdkKitDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PDKKit.git",
-    revision: "4bd00d6c7cecc5ef1d5854d60f310fb94a3045b9"
+    revision: "d827034e21b581443e52d7f6bb961b023ee26189"
 )
 
 let toolQualificationDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/ToolQualification.git",
-    revision: "7a69d2ba4e3c4c2262478312f9217de4293a7ab7"
+    revision: "9b0eec37ffd94ec34d705c37bdbf8354d960b971"
 )
 
 let designFlowKernelDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignFlowKernel.git",
-    revision: "dcd570de03206aaa982a3daecce901d2bfafd9c1"
+    revision: "29a767713accfe6d16d3af997309d517d7b0e489"
 )
 
 let designDatabaseDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/DesignDatabase.git",
-    revision: "11df4ff7d905d642b5935defb3bc1fbcfefda038"
+    revision: "a40435415a690ae515e0a65150b1e612fe0a4847"
 )
 
 let physicalDesignEngineDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "aa8c6e88bf37d463e56026522e98f17768529b0c"
+    revision: "eaaddf9166bc05745de3ea6ec56b3d86406496f4"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/LogicDesign.git",
-    revision: "46b75742992299b370cb7db742a579d4f21e9863"
+    revision: "8dac4be0992607caeeaecb4a41e68b6cb47f72bd"
 )
 
 let signoffToolSupportDependency: Package.Dependency = .package(
     url: "https://github.com/1amageek/SignoffToolSupport.git",
-    exact: "26.812.0"
+    revision: "9cca85eb46bdec65d5c054d43a9f00a892490160"
 )
 
 let package = Package(
@@ -66,15 +66,15 @@ let package = Package(
         ),
         .target(
             name: "SignoffEngine",
-            dependencies: [.product(name: "CircuiteFoundation", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationFoundation", package: "CircuiteFoundation"), "ReleaseCore", .product(name: "LogicIR", package: "LogicDesign"), .product(name: "LogicDesignSerialization", package: "LogicDesign")]
+            dependencies: [.product(name: "ToolQualification", package: "ToolQualification"), .product(name: "CircuiteFoundation", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationFoundation", package: "CircuiteFoundation"), "ReleaseCore", .product(name: "LogicIR", package: "LogicDesign"), .product(name: "LogicDesignSerialization", package: "LogicDesign")]
         ),
         .target(
             name: "TapeoutEngine",
-            dependencies: [.product(name: "CircuiteFoundation", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationFoundation", package: "CircuiteFoundation"), .product(name: "SignoffToolSupport", package: "SignoffToolSupport"), .product(name: "ToolQualification", package: "ToolQualification"), "ReleaseCore", "SignoffEngine"]
+            dependencies: [.product(name: "DesignFlowKernel", package: "DesignFlowKernel"), .product(name: "CircuiteFoundation", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"), .product(name: "CircuiteFoundationFoundation", package: "CircuiteFoundation"), .product(name: "SignoffToolSupport", package: "SignoffToolSupport"), .product(name: "ToolQualification", package: "ToolQualification"), "ReleaseCore", "SignoffEngine"]
         ),
         .target(
             name: "ReleaseEngine",
-            dependencies: [
+            dependencies: [.product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"), .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
                 .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
                 .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
                 .product(name: "ToolQualification", package: "ToolQualification"),

@@ -8,5 +8,5 @@ public protocol LayoutXORComparing: Sendable {
         streamed: ReleaseArtifactBinding,
         pdkDigest: String,
         projectRoot: URL?
-    ) async -> LayoutXORResult
+    ) async throws -> LayoutXORResult
 }

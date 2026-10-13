@@ -171,7 +171,8 @@ struct TapeoutBehaviorTests {
         )
         let source = fixture.layoutBinding
 
-        let timeout = await QualifiedGeometricXORExecutor(
+        do {
+            _ = try await QualifiedGeometricXORExecutor(
             configuration: configuration,
             artifactPersister: fixture.store,
             processRunner: TimeoutProcessRunner(),
@@ -182,10 +183,15 @@ struct TapeoutBehaviorTests {
             pdkDigest: fixture.request.pdk.digest,
             projectRoot: fixture.root
         )
-        #expect(timeout.status == .blocked)
-        #expect(timeout.executionStatus == .timedOut)
-
-        let cancellation = await QualifiedGeometricXORExecutor(
+            Issue.record("Timeout must throw its typed raw failure.")
+        } catch let error as GeometricXORProcessError {
+            guard case .executionFailed(let failure) = error.processError else { Issue.record("Missing raw failure"); return }
+            #expect(failure.cause == .timedOut(timeoutSeconds: 1))
+            #expect(failure.standardOutputData == Data("timeout raw".utf8))
+            #expect(error.retainedWorkspace == nil)
+        }
+        do {
+            _ = try await QualifiedGeometricXORExecutor(
             configuration: configuration,
             artifactPersister: fixture.store,
             processRunner: CancelledProcessRunner(),
@@ -196,10 +202,15 @@ struct TapeoutBehaviorTests {
             pdkDigest: fixture.request.pdk.digest,
             projectRoot: fixture.root
         )
-        #expect(cancellation.status == .blocked)
-        #expect(cancellation.executionStatus == .cancelled)
+            Issue.record("Cancellation must throw its typed raw failure.")
+        } catch let error as GeometricXORProcessError {
+            guard case .executionFailed(let failure) = error.processError else { Issue.record("Missing raw failure"); return }
+            #expect(failure.cause == .cancelled)
+            #expect(failure.standardOutputData == Data("cancelled raw".utf8))
+            #expect(error.retainedWorkspace == nil)
+        }
 
-        let nonzeroExit = await QualifiedGeometricXORExecutor(
+        let nonzeroExit = try await QualifiedGeometricXORExecutor(
             configuration: configuration,
             artifactPersister: fixture.store,
             processRunner: NonzeroExitProcessRunner(),
@@ -274,7 +285,7 @@ struct TapeoutBehaviorTests {
             toolID: "qualified-layout-xor"
         )
         let source = fixture.layoutBinding
-        let result = await QualifiedGeometricXORExecutor(
+        let result = try await QualifiedGeometricXORExecutor(
             configuration: try fixture.geometricXORConfiguration(
                 qualification: qualification.processQualification,
                 bindings: Array(qualification.artifactBindingsByID.values)
@@ -308,7 +319,7 @@ struct TapeoutBehaviorTests {
         let originalURL = fixture.root.appending(
             path: try fixture.relativePath(for: source).stringValue
         )
-        let result = await QualifiedGeometricXORExecutor(
+        let result = try await QualifiedGeometricXORExecutor(
             configuration: try fixture.geometricXORConfiguration(
                 qualification: qualification.processQualification,
                 bindings: Array(qualification.artifactBindingsByID.values)
@@ -590,6 +601,13 @@ private struct TapeoutFixture {
             format: .json,
             root: root
         )
+        let reviewedStage = FlowStageResult(stageID: "release.authorization", status: .blocked,
+            gates: [FlowGateResult(gateID: "signoff", status: .passed), FlowGateResult(gateID: "approval", status: .incomplete)],
+            artifacts: [try Self.flowBinding(bundleArtifact, logicalID: "signoff-bundle")])
+        let reviewedEncoder = JSONEncoder()
+        reviewedEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let reviewedArtifact = try Self.write(reviewedEncoder.encode(reviewedStage), path: "release/reviewed-stage.json",
+            kind: .report, format: .json, root: root)
         let approval = FlowApprovalRecord(
             runID: "tapeout",
             stageID: "release.authorization",
@@ -603,7 +621,7 @@ private struct TapeoutFixture {
                     logicalID: "release-plan"
                 ),
                 stageResult: try Self.flowBinding(
-                    bundleArtifact,
+                    reviewedArtifact,
                     logicalID: "signoff-stage-result"
                 )
             )
@@ -617,6 +635,7 @@ private struct TapeoutFixture {
         let exactReleaseBundle = try makeTestReleaseExactBundle(
             contentArtifacts: [
                 bundleArtifact.reference,
+                reviewedArtifact.reference,
                 planArtifact.reference,
                 pdkManifest.reference,
                 layout.reference,
@@ -644,6 +663,7 @@ private struct TapeoutFixture {
                 producer: authorizationProducer,
                 inputs: [
                     bundleArtifact.reference,
+                    reviewedArtifact.reference,
                     planArtifact.reference,
                     report.reference,
                 ],
@@ -777,7 +797,9 @@ private struct TapeoutFixture {
                 path: ["release", "layout-xor-report.json"],
                 kind: .report,
                 format: .json
-            )
+            ),
+            maximumOutputByteCount: 1_048_576,
+            cleanupTimeoutSeconds: 2
         )
     }
 
@@ -854,15 +876,8 @@ private struct TapeoutFixture {
 private struct DifferenceReportingProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
-        if try await cancellationCheck?() == true {
-            throw TimedProcessError.cancelled(
-                executablePath: process.executableURL?.path ?? "unknown",
-                standardOutput: "",
-                standardError: ""
-            )
-        }
         let arguments = process.arguments ?? []
         guard let reportIndex = arguments.firstIndex(of: "--report"),
               arguments.indices.contains(reportIndex + 1) else {
@@ -876,14 +891,14 @@ private struct DifferenceReportingProcessRunner: TimedProcessRunning {
             to: URL(fileURLWithPath: arguments[reportIndex + 1]),
             options: .atomic
         )
-        return TimedProcessResult(exitCode: 0, standardOutput: "", standardError: "")
+        return TimedProcessResult(exitCode: 0, standardOutputData: Data(), standardErrorData: Data())
     }
 }
 
 private struct InputMutatingProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
         let arguments = process.arguments ?? []
         guard let sourceIndex = arguments.firstIndex(of: "--source-layout"),
@@ -903,7 +918,7 @@ private struct InputMutatingProcessRunner: TimedProcessRunning {
             to: URL(fileURLWithPath: arguments[reportIndex + 1]),
             options: .atomic
         )
-        return TimedProcessResult(exitCode: 0, standardOutput: "", standardError: "")
+        return TimedProcessResult(exitCode: 0, standardOutputData: Data(), standardErrorData: Data())
     }
 }
 
@@ -912,7 +927,7 @@ private struct SnapshotPathAssertingProcessRunner: TimedProcessRunning {
 
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
         let arguments = process.arguments ?? []
         guard let sourceIndex = arguments.firstIndex(of: "--source-layout"),
@@ -932,53 +947,48 @@ private struct SnapshotPathAssertingProcessRunner: TimedProcessRunning {
             to: URL(fileURLWithPath: arguments[reportIndex + 1]),
             options: .atomic
         )
-        return TimedProcessResult(exitCode: 0, standardOutput: "", standardError: "")
+        return TimedProcessResult(exitCode: 0, standardOutputData: Data(), standardErrorData: Data())
     }
 }
 
 private struct UnexpectedProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
         Issue.record("An unqualified geometric XOR process must not launch.")
-        return TimedProcessResult(exitCode: 0, standardOutput: "", standardError: "")
+        return TimedProcessResult(exitCode: 0, standardOutputData: Data(), standardErrorData: Data())
     }
 }
 
 private struct TimeoutProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
-        throw TimedProcessError.timedOut(
-            executablePath: process.executableURL?.path ?? "unknown",
-            timeoutSeconds: 1,
-            standardOutput: "",
-            standardError: ""
-        )
+        throw TimedProcessError.executionFailed(TimedProcessFailure(
+            executablePath: process.executableURL?.path ?? "unknown", cause: .timedOut(timeoutSeconds: 1),
+            standardOutputData: Data("timeout raw".utf8), standardErrorData: Data("timeout stderr".utf8)))
     }
 }
 
 private struct CancelledProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
-        throw TimedProcessError.cancelled(
-            executablePath: process.executableURL?.path ?? "unknown",
-            standardOutput: "",
-            standardError: ""
-        )
+        throw TimedProcessError.executionFailed(TimedProcessFailure(
+            executablePath: process.executableURL?.path ?? "unknown", cause: .cancelled,
+            standardOutputData: Data("cancelled raw".utf8), standardErrorData: Data()))
     }
 }
 
 private struct NonzeroExitProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
-        TimedProcessResult(exitCode: 23, standardOutput: "", standardError: "")
+        TimedProcessResult(exitCode: 23, standardOutputData: Data("raw failure".utf8), standardErrorData: Data("raw stderr".utf8))
     }
 }
 
