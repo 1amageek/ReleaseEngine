@@ -1,5 +1,6 @@
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import CircuiteFoundation
 
 public struct SignoffBundleReference: Sendable, Hashable, Codable {

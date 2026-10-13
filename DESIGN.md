@@ -128,3 +128,7 @@ Transitive revisions must agree with the composing Xcircuite graph without overr
 This dependency change preserves this package's domain implementation; lower
 behavioral evidence and host identity/provenance tests establish the consumed
 contract, not process qualification or unexecuted domain test coverage.
+
+## Actual-Cell Host Contract Adoption
+
+The exact dependency closure consumes validated host serialization and checked actual-cell Runtime contracts. Legacy domain state remains under its existing owner; no stored structure or execution status becomes functional proof. The package manifest owns revision identity. Resolution and composing host integration verify dependency adoption; semantic evidence remains owned by the changed lower components.

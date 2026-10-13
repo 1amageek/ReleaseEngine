@@ -3,6 +3,7 @@ import CircuiteFoundationCrypto
 import CircuiteFoundationFileSystem
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import ReleaseCore
 import SignoffEngine
 import Testing
