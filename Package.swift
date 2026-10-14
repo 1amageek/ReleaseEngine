@@ -7,7 +7,7 @@ let circuiteFoundationDependency: Package.Dependency = .package(
 )
 
 let pdkKitDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PDKKit.git",
-    revision: "9dc4d40931e7c9f8172fa09353fe2f3abe5c0233"
+    revision: "4fd81da66ed2462edb8101e544709a04e9bcda7d"
 )
 
 let toolQualificationDependency: Package.Dependency = .package(
@@ -26,7 +26,7 @@ let designDatabaseDependency: Package.Dependency = .package(
 )
 
 let physicalDesignEngineDependency: Package.Dependency = .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git",
-    revision: "d036013414372d2e64ca5bf0d3d806cb1012e04f"
+    revision: "7adfbd7ca58a05c784406e0e418b037871b64ff1"
 )
 
 let logicDesignDependency: Package.Dependency = .package(
