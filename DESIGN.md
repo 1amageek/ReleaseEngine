@@ -229,3 +229,8 @@ DRC execution failure remains producing-engine evidence and cannot establish
 qualification. Compatibility is checked by the existing approval, exact-facts
 and tapeout-binding paths, with unchanged synthetic CLI evidence reused within
 its existing scope.
+
+The cleanup follow-up consumes the corrected Physical dependency with Release
+production and test sources unchanged. [PhysicalDesignEngine](../PhysicalDesignEngine/DESIGN.md)
+owns cleanup completion and failure classification; Release consumes the existing
+typed evidence without treating execution or cleanup state as qualification.
