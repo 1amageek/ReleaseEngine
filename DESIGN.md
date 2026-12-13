@@ -2,7 +2,7 @@
 
 ## Purpose and Scope
 
-This is the SwiftPM package authority. Parent: [LSI](../DESIGN.md).
+This is the SwiftPM package authority. Parent: [LSI](../../DESIGN.md).
 Its native targets are ReleaseCore, SignoffEngine, TapeoutEngine, ReleaseEngine
 and ReleaseEngineCLI. This change concerns retained qualification admission
 through these existing targets, not new domain execution or model interpretation.
@@ -15,10 +15,10 @@ ReleaseEngine turns immutable domain evidence into three distinct outputs: a sig
 
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
-| [LSI](../DESIGN.md) | parent | Immutable evidence and release boundary | System composition | A supported kernel is not process qualification |
-| [ToolQualification](../ToolQualification/DESIGN.md) | depends on | Independent reconstruction of retained qualification | Qualification authority | Preserve every input and output reference needed by reconstruction |
-| [DesignFlowKernel](../DesignFlowKernel/DESIGN.md) | depends on | Human approval and retained review evidence | Approval authority | Approval does not replace missing qualification |
-| [Xcircuite](../Xcircuite/Sources/Xcircuite/DESIGN.md) | used by | Exact artifact availability and run-ledger binding | Local runtime composition | Content identity remains independent of availability |
+| [LSI](../../DESIGN.md) | parent | Immutable evidence and release boundary | System composition | A supported kernel is not process qualification |
+| [ToolQualification](../../Foundation/ToolQualification/DESIGN.md) | depends on | Independent reconstruction of retained qualification | Qualification authority | Preserve every input and output reference needed by reconstruction |
+| [DesignFlowKernel](../../Platform/DesignFlowKernel/DESIGN.md) | depends on | Human approval and retained review evidence | Approval authority | Approval does not replace missing qualification |
+| [Xcircuite](../../Platform/Xcircuite/Sources/Xcircuite/DESIGN.md) | used by | Exact artifact availability and run-ledger binding | Local runtime composition | Content identity remains independent of availability |
 
 ## Architecture
 
@@ -47,7 +47,7 @@ flowchart LR
 
 ### Required case-bound qualification admission
 
-[ToolQualification](../ToolQualification/DESIGN.md) owns exact original-case
+[ToolQualification](../../Foundation/ToolQualification/DESIGN.md) owns exact original-case
 joins, derived executed-model claims and criterion applicability. The release
 inventory must retain all input and output references needed to rebuild those
 claims, including model receipts and criterion references, before authorization.
@@ -119,10 +119,10 @@ provide the applicable evidence.
 
 [Package.swift](Package.swift) owns the exact revisions consumed by this package.
 This adoption consumes the updated PDKCore product directly or transitively.
-[Checked PDK identity values](../PDKKit/Sources/PDKCore/Identity/DESIGN.md)
+[Checked PDK identity values](../../Foundation/PDKKit/Sources/PDKCore/Identity/DESIGN.md)
 and their immutable schema-2 representation remain owned by the lower contract.
 Manifest discovery/exact loading remains owned by
-[PDKDiscovery](../PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md).
+[PDKDiscovery](../../Foundation/PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md).
 Transitive revisions must agree with the composing Xcircuite graph without overrides.
 This dependency change preserves this package's domain implementation; lower
 behavioral evidence and host identity/provenance tests establish the consumed
