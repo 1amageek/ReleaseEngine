@@ -233,3 +233,12 @@ The cleanup follow-up consumes the corrected Physical dependency with Release
 production and test sources unchanged. [PhysicalDesignEngine](../PhysicalDesignEngine/DESIGN.md)
 owns cleanup completion and failure classification; Release consumes the existing
 typed evidence without treating execution or cleanup state as qualification.
+
+## Public graph compatibility
+
+Use the published PhysicalDesignEngine dependency graph, public DesignDatabase
+Core and the matching DesignFlowKernel. Validate exact root and retention reads,
+decision-time freshness, attested approval, independent policy and immutable
+artifacts through API tests. A synthetic CLI signoff must block when independent
+policy is missing. A technical signoff grants no authorization or publication.
+The host owns authenticated production reads and close-before-persist behavior.
